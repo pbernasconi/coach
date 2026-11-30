@@ -8,7 +8,8 @@ import { diffPlans, gaveUp } from './draft.mjs';
 import { loadRange } from './month';
 import { homeWeek, loadPlanningContext, loadWeekView, type CalendarBlock, type PlanningContext, type WeekWhere } from './planning-context';
 import { convert, zoneOf } from './where.mjs';
-import { planOf, weekProposal, type Proposal } from './proposals';
+import { acceptedWeeks, planOf, weekProposal, type Proposal } from './proposals';
+import { defaultPlanWeek } from './planner-steps.mjs';
 import { addDays, mondayOf, sportOf, todayIn } from './week.mjs';
 
 export type DraftEvent = {
@@ -141,6 +142,18 @@ async function loadPlanned(userId: string, monday: string, today: string, where:
       description: w.description,
       tss: w.tss,
     }));
+}
+
+/**
+ * The week the planner opens on when none is asked for (the navbar's Plan button, the iPhone, the weekend nudge): the
+ * nearest week with no accepted plan (planner-steps.mjs defaultPlanWeek). Next week when the read fails.
+ */
+export async function defaultWeekStart(userId: string, today: string = todayIn(HOME_TZ)): Promise<string> {
+  const accepted = await acceptedWeeks(userId, mondayOf(today)).catch((e) => {
+    console.error('Planning screen (accepted weeks):', e instanceof Error ? e.message : e);
+    return [] as string[];
+  });
+  return defaultPlanWeek(today, accepted);
 }
 
 const minDay = (a: string, b: string) => (a < b ? a : b);

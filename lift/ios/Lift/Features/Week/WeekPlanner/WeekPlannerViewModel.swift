@@ -20,12 +20,13 @@ final class WeekPlannerViewModel {
     static let pollEvery = Duration.seconds(10)
     static let pollRounds = 36
 
-    /// Protocols only, no defaults, no work (SCR-3).
+    /// Protocols only, no work (SCR-3). `week` (a Monday, `YYYY-MM-DD`) opens that week; nil the coach's default.
     init(
         data: any AppDataSource,
         clock: any Clock<Duration>,
         now: @escaping @Sendable () -> Date,
-        calendar: Calendar
+        calendar: Calendar,
+        week: String? = nil
     ) {
         self.data = data
         self.clock = clock
@@ -35,6 +36,7 @@ final class WeekPlannerViewModel {
             now: now,
             days: DayCalendar(calendar: calendar)
         )
+        if let week { resource.query = [URLQueryItem(name: "week", value: week)] }
     }
 
     /// Started by the Screen's `.task`; cancelled when the view goes away (SCR-4).

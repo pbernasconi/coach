@@ -2,7 +2,7 @@
  * Weekly planning for the Lift iPhone app (lift/APP-API.md, "Weekly planning"): the web's /plan/week screen as JSON,
  * and its actions. Authenticated by the LIFT_SYNC_TOKEN bearer token, as the other /api/app routes.
  *
- *   GET  /api/app/plan/week?week=YYYY-MM-DD&tz=…   the week (default next week): draft, calendar, last week, shape
+ *   GET  /api/app/plan/week?week=YYYY-MM-DD&tz=…   the week (default: the nearest unplanned): draft, calendar, last week, shape
  *   PUT  /api/app/plan/week?tz=…  { action, … }    draft | revise | undo | edit | accept → the week as GET, with
  *        `refusedText` when the draft could not take it; 400 for bad input
  */
@@ -10,8 +10,8 @@
 import { appRoute, appWrite } from '@/lib/app-api/route';
 import { plannerApp } from '@/lib/plan/planner-app.mjs';
 import { acceptDraft, draftWeek, editDraftSession, reviseDraft, undoDraft, type EditOp } from '@/lib/plan/planner-ops';
-import { loadPlannerWeek } from '@/lib/plan/planner-week';
-import { addDays, mondayOf } from '@/lib/plan/week.mjs';
+import { defaultWeekStart, loadPlannerWeek } from '@/lib/plan/planner-week';
+import { mondayOf } from '@/lib/plan/week.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,13 +20,14 @@ export const maxDuration = 300;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-const weekOf = (week: string | null | undefined, today: string) =>
-  week && DAY.test(week) ? mondayOf(week) : addDays(mondayOf(today), 7);
+/** The asked week's Monday, else the nearest week with no accepted plan. */
+const weekOf = async (userId: string, week: string | null | undefined, today: string) =>
+  week && DAY.test(week) ? mondayOf(week) : defaultWeekStart(userId, today);
 
 export async function GET(request: Request) {
   const week = new URL(request.url).searchParams.get('week');
   const invalid = week && !DAY.test(week) ? 'week must be YYYY-MM-DD' : null;
-  return appRoute(request, 'planning screen', async ({ userId, today }) => plannerApp(await loadPlannerWeek(userId, weekOf(week, today))), invalid);
+  return appRoute(request, 'planning screen', async ({ userId, today }) => plannerApp(await loadPlannerWeek(userId, await weekOf(userId, week, today))), invalid);
 }
 
 type Body = {
@@ -37,7 +38,7 @@ export async function PUT(request: Request) {
   return appWrite(request, 'planning screen', async ({ userId, today }, raw) => {
     const b = (raw ?? {}) as Body;
     const id = String(b.proposalId ?? '');
-    let monday = weekOf(b.weekStart, today);
+    let monday = await weekOf(userId, b.weekStart, today);
     let note: string | null = null;
     let r: { ok: true } | { error: string } | { weekStart: string; note: string };
     switch (b.action) {
