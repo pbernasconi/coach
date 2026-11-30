@@ -110,14 +110,16 @@ struct TabRootScreen: View {
                     coachPlan: dependencies.coachPlan
                 ),
                 makePlanner: {
-                    WeekPlannerViewModel(
+                    let planner = WeekPlannerViewModel(
                         data: dependencies.appData,
                         clock: dependencies.clock,
                         now: dependencies.now,
                         calendar: dependencies.calendar
                     )
+                    planner.opensOnReview = options.isDemo && options.opening == .plannerReview
+                    return planner
                 },
-                opensPlanner: options.isDemo && options.opening == .planner
+                opensPlanner: options.isDemo && [.planner, .plannerReview].contains(options.opening)
             )
         case .settings:
             SettingsScreen(

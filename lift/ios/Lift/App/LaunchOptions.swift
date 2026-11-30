@@ -68,6 +68,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         case widgets
         /// The weekly planner over Week, with the demo's draft (`DemoAPI/app-plan-week.json`).
         case planner
+        /// The weekly planner on its Review step (step 5), for screenshots.
+        case plannerReview = "planner-review"
 
         /// The Lift segment the screen belongs to; nil outside the Lift tab.
         var liftSegment: LiftSegment? {
@@ -81,7 +83,7 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         /// The tab whose stack the screen is pushed on.
         var tab: AppTab {
             switch self {
-            case .workout, .summary, .activity, .ride, .activityPending, .planner: .week
+            case .workout, .summary, .activity, .ride, .activityPending, .planner, .plannerReview: .week
             case .exercise, .catalog, .templates, .template, .templateLink, .importNotes, .progress, .liftSession: .lift
             case .plates: .settings
             case .todayTrends, .todayEnd, .widgets: .today
@@ -174,7 +176,8 @@ nonisolated struct LaunchOptions: Equatable, Sendable {
         case .activityPending: return .activity(DemoActivities.pending)
         // A modal page (`opensImportSample`), a sheet (`opensTemplateLinkSample`), or a segment of History
         // (`historySegment`).
-        case .importNotes, .templateLink, .progress, .todayTrends, .todayEnd, .widgets, .planner: return nil
+        case .importNotes, .templateLink, .progress, .todayTrends, .todayEnd, .widgets, .planner, .plannerReview:
+            return nil
         }
     }
 

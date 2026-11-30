@@ -62,29 +62,9 @@ struct WeekDayRows: View {
             .padding(.leading, Space.xxs)
     }
 
-    /// A rest day's own row: the moon and the title on a soft fill, one touch target tall so the week still shows
-    /// 5-6 workouts per screen. On a day with nothing else, a "+" at the end plans a workout there.
+    /// A rest day's own row; on a day with nothing else, a "+" at the end plans a workout there.
     private func restRow(_ title: String) -> some View {
-        HStack(spacing: Space.sm) {
-            Image(systemName: Sport.rest.symbol)
-                .font(theme.font(.subheadline))
-                .foregroundStyle(theme.palette.textSecondary)
-                .frame(width: Size.iconLg)
-                .accessibilityHidden(true)
-            Text(verbatim: title)
-                .font(theme.font(.subheadline).weight(.medium))
-                .foregroundStyle(theme.palette.textSecondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            if workouts.isEmpty { addOnRestDay }
-        }
-        .padding(.leading, Space.md)
-        .frame(maxWidth: .infinity, minHeight: Size.minTouch, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .fill(theme.palette.surface)
-        }
-        .accessibilityElement(children: .contain)
+        WeekRestRow(title: title) { if workouts.isEmpty { addOnRestDay } }
     }
 
     /// The rest item's title ("Rest day", "Rest · travel"), nil on a day without one.
@@ -144,5 +124,43 @@ struct WeekDayRows: View {
         .buttonStyle(.pressFeedback(.scale, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous)))
         .accessibilityLabel(Text("Nothing planned"))
         .accessibilityHint(Text("Plans a workout on this day"))
+    }
+}
+
+/// A rest day's row: the moon and the title on a soft fill, one touch target tall so the week still shows 5-6 workouts
+/// per screen, with optional trailing content (the Week list's "+"). The weekly planner's Review uses it too, so a
+/// drafted week reads as it will on the Week tab.
+struct WeekRestRow<Trailing: View>: View {
+    @Environment(\.koboTheme) private var theme
+    let title: String
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: Space.sm) {
+            Image(systemName: Sport.rest.symbol)
+                .font(theme.font(.subheadline))
+                .foregroundStyle(theme.palette.textSecondary)
+                .frame(width: Size.iconLg)
+                .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(theme.font(.subheadline).weight(.medium))
+                .foregroundStyle(theme.palette.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .padding(.leading, Space.md)
+        .frame(maxWidth: .infinity, minHeight: Size.minTouch, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
+                .fill(theme.palette.surface)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension WeekRestRow where Trailing == EmptyView {
+    init(title: String) {
+        self.init(title: title) { EmptyView() }
     }
 }
