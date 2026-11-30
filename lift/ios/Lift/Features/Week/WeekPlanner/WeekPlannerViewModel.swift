@@ -15,6 +15,8 @@ final class WeekPlannerViewModel {
     @ObservationIgnored private var loadingWeek: String?
     @ObservationIgnored private var isPolling = false
     @ObservationIgnored private var answersFilled = false
+    /// Opens a draft on Review instead of Draft (`-open planner-review` in the demo, for screenshots).
+    @ObservationIgnored var opensOnReview = false
 
     /// How often the screen asks while Coach drafts, and for how many rounds (a draft takes 1 to 3 minutes).
     static let pollEvery = Duration.seconds(10)
@@ -181,6 +183,7 @@ final class WeekPlannerViewModel {
             state.answers.away = week.suggested.away
         }
         if week.state == .drafting || week.state == .proposed { state.step = .draft }
+        if opensOnReview, week.state == .proposed { state.step = .review }
     }
 
     /// Asks again every `pollEvery` while Coach drafts, up to `pollRounds` times.

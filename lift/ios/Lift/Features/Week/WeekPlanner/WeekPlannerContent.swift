@@ -61,7 +61,7 @@ struct WeekPlannerContent: View {
             case .days: PlannerDaysStep(week: week, answers: state.answers, send: send)
             case .shape: PlannerShapeStep(week: week, answers: state.answers, send: send)
             case .draft: PlannerWeekTab(week: week, state: state, send: send)
-            case .review: PlannerReviewStep(week: week)
+            case .review: PlannerReviewStep(week: week, send: send)
             }
         }
     }
