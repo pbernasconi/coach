@@ -13,7 +13,7 @@ public enum ReadableWidth {
 extension View {
     /// Caps the view at `width` and centres it in the width it is offered. A no-op on a window narrower than `width`.
     ///
-    ///     ScrollView { content.pageGutter().readableWidth() }
+    ///     KoboScrollView { content.pageGutter().readableWidth() }
     public func readableWidth(_ width: CGFloat = ReadableWidth.content) -> some View {
         frame(maxWidth: width).frame(maxWidth: .infinity)
     }

@@ -5,7 +5,7 @@ import SwiftUI
     private struct AppHeaderPreview: View {
         var body: some View {
             NavigationStack {
-                ScrollView {
+                KoboScrollView {
                     VStack(spacing: Space.md) {
                         ForEach(1..<12) { index in
                             Text("Card \(index)").koboCard()

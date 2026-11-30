@@ -118,7 +118,7 @@ private struct KoboSearchModeModifier<Suggestions: View>: ViewModifier {
 
     /// The suggestions on the page canvas, not in `searchSuggestions`, which turns an empty container into blank rows.
     private var suggestionsPage: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.md) {
                 if let hint, SearchModeLogic.showsHint(query: text.wrappedValue) {
                     hint

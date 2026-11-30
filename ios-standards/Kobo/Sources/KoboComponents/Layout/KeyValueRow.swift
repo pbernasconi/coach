@@ -62,7 +62,7 @@ public struct KeyValueRow: View {
 #if DEBUG
     private struct KeyValueRowPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ListSection("Summary") {
                     KeyValueRow("Duration", value: "1 h 12 min")
                     KeyValueRow("Total distance", value: "1,240 km")

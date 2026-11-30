@@ -9,7 +9,7 @@ struct CatalogDetail: View {
     @Environment(\.koboTheme) private var theme
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 Text(component.summary)
                     .font(theme.font(.body))

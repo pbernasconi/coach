@@ -191,7 +191,7 @@ extension DateField {
         private let today = Date(timeIntervalSinceReferenceDate: 813_744_000)  // a fixed Thursday
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.lg) {
                     DateField(
                         "Start date",

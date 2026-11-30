@@ -133,7 +133,7 @@ public struct SelectField<Value: Hashable & Sendable>: View {
         @State private var wanted: Set<String> = ["wifi", "desk", "washer"]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 FieldGroup {
                     SelectField(
                         "Amenity",

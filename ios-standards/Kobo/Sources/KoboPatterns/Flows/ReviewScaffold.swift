@@ -82,7 +82,7 @@ public struct ReviewScaffold<Sections: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 FlowStepHeading(title: title, subtitle: subtitle)
                 if let summary {

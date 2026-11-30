@@ -42,7 +42,7 @@ public struct AdaptiveColumns<Primary: View, Secondary: View>: View {
 #if DEBUG
     private struct AdaptiveColumnsPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 AdaptiveColumns {
                     Text("Primary column").koboCard()
                 } secondary: {

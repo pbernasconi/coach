@@ -72,7 +72,7 @@ public struct BackdropSheet<Backdrop: View, Sheet: View, Overlay: View>: View {
         #if os(iOS)
             BackdropSheetScroller(model: model, detent: $detent, revealFrom: revealFrom, frame: frame, sheet: sheet)
         #else
-            ScrollView {
+            KoboScrollView {
                 BackdropSheetHost(
                     model: model,
                     theme: .system,

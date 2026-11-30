@@ -134,7 +134,7 @@ extension KoboTextArea {
         @State private var note = "Leave the key under the blue pot by the door."
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.lg) {
                     KoboTextArea("Notes", text: $notes, prompt: "How did it feel?", helper: "Only you see this")
                     KoboTextArea("Note for the host", text: $note, lines: 2...4, characterLimit: 50)
