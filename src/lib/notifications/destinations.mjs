@@ -9,7 +9,8 @@
  *   | { kind: 'activity', id: string }
  *   | { kind: 'weighIn', date: string }
  *   | { kind: 'today' }
- *   | { kind: 'coach' }} Destination
+ *   | { kind: 'coach' }
+ *   | { kind: 'planner', week: string }} Destination
  */
 
 const SESSION_ID = /^[0-9a-f-]{1,64}$/i;
@@ -25,12 +26,13 @@ export function checked(d) {
   if (d.kind === 'liftSession' && !SESSION_ID.test(d.id)) throw new Error('liftSession id must be a session UUID');
   if (d.kind === 'activity' && !ACTIVITY_ID.test(d.id)) throw new Error('activity id must be a Strava or row id');
   if (d.kind === 'weighIn' && !DAY.test(d.date)) throw new Error('weighIn date must be YYYY-MM-DD');
+  if (d.kind === 'planner' && !DAY.test(d.week)) throw new Error('planner week must be YYYY-MM-DD');
   return d;
 }
 
 /**
  * The Lift app link: `lift://session/<id>`, `lift://activity/<id>`, `lift://weigh-in/<YYYY-MM-DD>`, `lift://today`,
- * `lift://coach`.
+ * `lift://coach`, `lift://planner?week=<YYYY-MM-DD>` (the planning screen on that week).
  * Session ids are lower case, as the App API sends them.
  * @param {Destination} d
  */
@@ -47,6 +49,8 @@ export function appLink(d) {
       return 'lift://today';
     case 'coach':
       return 'lift://coach';
+    case 'planner':
+      return `lift://planner?week=${c.week}`;
   }
 }
 
@@ -68,5 +72,7 @@ export function webLink(d, origin) {
     case 'today':
     case 'coach':
       return `${base}/`;
+    case 'planner':
+      return `${base}/plan/week?week=${c.week}`;
   }
 }

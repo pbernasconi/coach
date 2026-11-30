@@ -321,3 +321,11 @@ export async function dispatchWorkflow(file: string, inputs: Record<string, stri
   });
   return res.ok ? { ok: true } : { error: `GitHub refused to start ${file} (HTTP ${res.status}).` };
 }
+
+/** The Mondays from `from` on (the planner's eight weeks) that have an accepted plan: weekly or check-in. */
+export async function acceptedWeeks(userId: string, from: string): Promise<string[]> {
+  const rows = (await sql`
+    SELECT DISTINCT week_start FROM plan_proposals
+    WHERE user_id = ${userId} AND status = 'accepted' AND week_start >= ${from}::date AND week_start < ${from}::date + 56`) as Row[];
+  return rows.map((r) => toDay(r.week_start)).filter((d): d is string => !!d);
+}

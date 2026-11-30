@@ -1348,7 +1348,7 @@ day); a real body is smaller.
 
 The web's planning screen (`/plan/week`, COACH.md) for the phone's full-screen planner. Loader `loadPlannerWeek`
 (`src/lib/plan/planner-week.ts`), shape `plannerApp` (`src/lib/plan/planner-app.mjs`, tested); the actions are the
-web's (`src/lib/plan/planner-ops.ts`). `week` is any day of the week (default: next week). About 10 KB.
+web's (`src/lib/plan/planner-ops.ts`). `week` is any day of the week (default: the nearest week with no accepted plan; this week counts until Friday). About 10 KB.
 
 ```json
 {

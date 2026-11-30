@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { suggestAway, dayModes, firstStep, freeWindows, hourSplit, keepers, lastWeekRead, roughSplit, versusLastWeek, upcomingWeeks, withDayMode, withDayNote } from './planner-steps.mjs';
+import { suggestAway, dayModes, firstStep, freeWindows, hourSplit, keepers, lastWeekRead, roughSplit, versusLastWeek, upcomingWeeks, defaultPlanWeek, planDue, planReminder, withDayMode, withDayNote } from './planner-steps.mjs';
 
 // A made-up week (TEST-8).
 const cal = [
@@ -129,4 +129,40 @@ test('upcomingWeeks: this week, next week, then dates', () => {
   assert.equal(w[3].label, 'Mar 30 – Apr 5');
   // Sunday still belongs to its week.
   assert.equal(upcomingWeeks('2026-03-15', 1)[0].monday, '2026-03-09');
+});
+
+// 2026-03-09 is a Monday; 03-14 a Saturday.
+test('defaultPlanWeek: the nearest week with no accepted plan', () => {
+  // Midweek: this week first, when it is not planned.
+  assert.equal(defaultPlanWeek('2026-03-11', []), '2026-03-09');
+  // This week planned: next week, not the one after (the "two weeks ahead" bug).
+  assert.equal(defaultPlanWeek('2026-03-11', ['2026-03-09']), '2026-03-16');
+  // This and next week planned: the first gap.
+  assert.equal(defaultPlanWeek('2026-03-11', ['2026-03-09', '2026-03-16']), '2026-03-23');
+  // Friday still offers this week; the weekend skips it.
+  assert.equal(defaultPlanWeek('2026-03-13', []), '2026-03-09');
+  assert.equal(defaultPlanWeek('2026-03-14', []), '2026-03-16');
+  assert.equal(defaultPlanWeek('2026-03-15', ['2026-03-16']), '2026-03-23');
+  // Monday after an unplanned week: the week that just started.
+  assert.equal(defaultPlanWeek('2026-03-16', []), '2026-03-16');
+  // All eight weeks planned: next week.
+  const all = Array.from({ length: 8 }, (_, i) => new Date(Date.UTC(2026, 2, 9 + 7 * i)).toISOString().slice(0, 10));
+  assert.equal(defaultPlanWeek('2026-03-11', all), '2026-03-16');
+});
+
+test('planDue: this week unplanned, or next week from Saturday', () => {
+  assert.equal(planDue('2026-03-11', '2026-03-09'), true);
+  assert.equal(planDue('2026-03-11', '2026-03-16'), false);
+  assert.equal(planDue('2026-03-14', '2026-03-16'), true);
+  assert.equal(planDue('2026-03-15', '2026-03-23'), false);
+});
+
+test('planReminder: Saturday from 10 and Sunday from 17, while next week is not accepted', () => {
+  assert.equal(planReminder({ date: '2026-03-13', hour: 20, accepted: [] }), null);
+  assert.equal(planReminder({ date: '2026-03-14', hour: 9, accepted: [] }), null);
+  assert.deepEqual(planReminder({ date: '2026-03-14', hour: 10, accepted: [] }), { weekStart: '2026-03-16', slot: 'sat' });
+  assert.equal(planReminder({ date: '2026-03-15', hour: 16, accepted: [] }), null);
+  assert.deepEqual(planReminder({ date: '2026-03-15', hour: 21, accepted: ['2026-03-09'] }), { weekStart: '2026-03-16', slot: 'sun' });
+  assert.equal(planReminder({ date: '2026-03-15', hour: 21, accepted: ['2026-03-16'] }), null);
+  assert.equal(planReminder({ date: '2026-03-16', hour: 12, accepted: [] }), null);
 });

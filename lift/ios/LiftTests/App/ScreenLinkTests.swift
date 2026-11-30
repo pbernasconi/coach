@@ -22,6 +22,8 @@ import Testing
             ("lift://week", .week),
             ("lift://plan/42", .plan("42")),
             ("lift://coach", .coach),
+            ("lift://planner", .planner(week: nil)),
+            ("lift://planner?week=2026-12-07", .planner(week: "2026-12-07")),
         ]
         for (text, expected) in links {
             let parsed = try link(text)
@@ -32,7 +34,8 @@ import Testing
 
     @Test(arguments: [
         "lift://session/not-an-id", "lift://session", "lift://activity/12a", "lift://activity/",
-        "lift://weigh-in/2026-1-22", "lift://weigh-in/yesterday", "lift://today/extra", "lift://week/extra", "lift://plan/", "lift://plan/4a", "https://example.com/today",
+        "lift://weigh-in/2026-1-22", "lift://weigh-in/yesterday", "lift://today/extra", "lift://week/extra", "lift://plan/", "lift://plan/4a",
+        "lift://planner/extra", "https://example.com/today",
     ])
     func malformedScreenLinksNameNothing(text: String) throws {
         #expect(try link(text) == nil)
@@ -47,6 +50,27 @@ import Testing
         #expect(AppLink.week.destination == ScreenDestination(tab: .week, route: nil))
         #expect(AppLink.plan("42").destination == ScreenDestination(tab: .week, route: .plannedWorkout("42")))
         #expect(AppLink.syncCode("A").destination == nil)
+        #expect(
+            AppLink.planner(week: "2026-12-07").destination
+                == ScreenDestination(tab: .week, route: nil, planner: PlannerLink(week: "2026-12-07")))
+    }
+
+    @Test func aBadPlannerWeekFallsBackToTheDefault() throws {
+        #expect(try link("lift://planner?week=next") == .planner(week: nil))
+    }
+
+    @Test func openingThePlannerAsksTheWeekTabOncePerLink() {
+        let tabs = TabSwitcher(selected: .today)
+        tabs.open(ScreenDestination(tab: .week, route: nil, planner: PlannerLink(week: "2026-12-07")))
+        #expect(tabs.selected == .week)
+        let first = tabs.plannerRequest
+        #expect(first?.week == "2026-12-07")
+        tabs.open(ScreenDestination(tab: .week, route: nil, planner: PlannerLink(week: nil)))
+        #expect(tabs.plannerRequest?.serial != first?.serial)
+        let second = tabs.plannerRequest
+        #expect(second?.week == nil)
+        tabs.open(ScreenDestination(tab: .today, route: nil))
+        #expect(tabs.plannerRequest == second)  // other links leave the last request as it was
     }
 
     @Test func theRouterOpensScreenLinks() throws {
