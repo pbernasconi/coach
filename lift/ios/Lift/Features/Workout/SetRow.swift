@@ -97,7 +97,7 @@ struct SetRow: View {
             .accessibilityValue(previousLabel)
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(Text("Edit weight and reps"))
-            .accessibilityAction(perform: onEdit)
+            .accessibilityAction(.default, onEdit)
             pill(item.weight, label: weightLabel)
                 .frame(width: weightWidth)
             pill(item.reps, label: repsLabel)
