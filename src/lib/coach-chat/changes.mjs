@@ -65,7 +65,8 @@ export function liftNoteProblem(text) {
  * @typedef {{ id: string, date: string, startTime: string | null, title: string, sport: string,
  *   workoutType: string | null, intensity: string | null, duration: number | null, description?: string | null,
  *   status: string, skipReason?: string | null, state: string, liftTemplate?: string | null,
- *   activityId?: string | null, pinned?: boolean }} PlanRow  `activityId`: the Strava activity a done workout matched (get_activity
+ *   activityId?: string | null, pinned?: boolean, liftSessionId?: string | null }} PlanRow  `liftSessionId`: the Lift session
+ *   planned for it; `activityId`: the Strava activity a done workout matched (get_activity
  *   reads it); `pinned`: Paolo (through Coach) chose it, so it stays whatever the day's guess would be
  */
 /**
@@ -697,13 +698,14 @@ export function isStale(basis, rows) {
 
 /**
  * The plan as text for the model: each workout of the weeks with its id, day, time, what it is and its state.
- * @param {PlanRow[]} rows @param {string} today
+ * `liveId` is the workout Paolo is doing in Lift right now: IN PROGRESS, though its logged sets already count it done.
+ * @param {PlanRow[]} rows @param {string} today @param {string | null} [liveId]
  */
-export function planText(rows, today) {
+export function planText(rows, today, liveId = null) {
   if (!rows.length) return 'No workouts planned.';
   return rows
     .map((r) => {
-      const flag = r.state === 'done' ? `DONE${r.activityId ? `, activity ${r.activityId}${r.pinned ? ' (linked by hand)' : ''}` : r.status === 'done' ? ', marked done' : ''}` : r.status === 'skipped' ? `SKIPPED${r.skipReason ? ` (${r.skipReason})` : ''}` : r.date < today ? 'MISSED' : r.date === today ? 'TODAY' : 'planned';
+      const flag = r.id === liveId ? 'IN PROGRESS in Lift now, see <workout_in_progress>' : r.state === 'done' ? `DONE${r.activityId ? `, activity ${r.activityId}${r.pinned ? ' (linked by hand)' : ''}` : r.status === 'done' ? ', marked done' : ''}` : r.status === 'skipped' ? `SKIPPED${r.skipReason ? ` (${r.skipReason})` : ''}` : r.date < today ? 'MISSED' : r.date === today ? 'TODAY' : 'planned';
       // A lift says what kind it is: a gym lift's template, or a home/physio session.
       const kind = r.sport !== 'strength' ? null : r.liftTemplate ? `Lift template ${r.liftTemplate}` : r.workoutType;
       const what = [r.sport, kind, r.duration ? `${r.duration} min` : null, r.intensity]

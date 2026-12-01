@@ -26,6 +26,8 @@ import { claimFiles, fileData, unclaimedFiles } from './files-store';
 import { runReadTool } from './tools';
 import { loadLiftTemplates } from './lift-tools';
 import { loadGoalContext } from './goal-tools';
+import { loadLiveRows } from './live-workout';
+import { liveWorkout } from './live-workout.mjs';
 import { runPlanner } from '@/lib/planner/run';
 import { after as afterResponse } from 'next/server';
 import { CHAT_MONTHLY_CAP_USD, PROMPTS, SUGGESTIONS, chatContext, chatSystemPrompt } from './prompt.mjs';
@@ -283,6 +285,8 @@ export async function sendMessage(
   const liftP = early(loadLiftTemplates().catch((e) => { console.error('[coach-chat] lift templates', e); return null; }));
   // His events and milestone goals, for an { op: "event" | "goal" } change; a failed read only turns those off.
   const goalsP = early(loadGoalContext(userId).catch((e) => { console.error('[coach-chat] goals', e); return null; }));
+  // The Lift workout under way, if any: so "look at my workout" means this one. A failed read only leaves it out.
+  const liveP = early(loadLiveRows(Date.now()).catch((e) => { console.error('[coach-chat] live workout', e); return null; }));
   let threadId = await openThread(userId);
   if (!threadId) {
     threadId = createId();
@@ -317,9 +321,10 @@ export async function sendMessage(
 
   let context: string | null = null;
   try {
-    const [{ rows, activities }, profile, data, changes, lift, goals] = await Promise.all([viewP, profileP, dataP, changesP, liftP, goalsP]);
+    const [{ rows, activities }, profile, data, changes, lift, goals, liveRows] = await Promise.all([viewP, profileP, dataP, changesP, liftP, goalsP, liveP]);
     const system = chatSystemPrompt();
-    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today), activities: activitiesText(activities, rows, today), profileMd: profile.md, changes });
+    const live = liveRows ? liveWorkout(liveRows, rows, today, timeZone) : null;
+    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today, live?.planId ?? null), activities: activitiesText(activities, rows, today), profileMd: profile.md, changes, live: live?.text ?? null });
     prepMs = Date.now() - started;
     const result = await chatWithClaude({
       client: new Anthropic({ timeout: 100_000, maxRetries: 1 }),
