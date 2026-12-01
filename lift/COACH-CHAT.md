@@ -69,6 +69,15 @@ request usually answers it:
   lines. Apply of a new gym lift starts plan-apply.yml, so Lift plans its session (exercises, sets, warm-up sets)
   right away; the hourly backstop catches a failed start.
 
+- The workout under way (2026-12-01). Paolo, mid-lift: "look at my workout and see how to round it out", and the chat
+  called the lift done (its logged sets already count it) and found no recording. Lift pushes the session and each
+  set as he logs it, so a session with `startedAt` and no `finishedAt` from the last 6 h is under way
+  (`live-workout.ts` reads it, `live-workout.mjs` writes it as text). It goes in the context as
+  `<workout_in_progress>`: start, training time without pauses, paused or running, last set logged (from
+  `workoutEvent`), the warm-up checklist, and each exercise's sets done/planned/skipped with reps × load, targets and
+  RPE. Its plan line reads IN PROGRESS (`planText`'s `liveId`). coach-chat.md "A workout in progress": answer from
+  its sets; additions to it are made in Lift, not on a card.
+
 - Which recording counts, and how it felt (2026-11-22). Paolo: "can you fix the long run Paris, you matched the
   wrong one", and the chat said done workouts were locked. A workout's match is a guess by day and sport
   (`matchWeek`); `training_plan_activities.matched_activity_id` now pins it (a Strava id wins over the guess, `none`

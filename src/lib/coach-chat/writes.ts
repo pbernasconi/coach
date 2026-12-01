@@ -53,6 +53,7 @@ async function planViewBetween(userId: string, today: string, from: string, to: 
     state: w.state, liftTemplate: template.get(String(w.id)) ?? null,
     activityId: w.state === 'done' ? matchActivityId(w.match) : null,
     ...(w.match?.pinned ? { pinned: true } : {}),
+    ...(w.liftSessionId ? { liftSessionId: String(w.liftSessionId).toLowerCase() } : {}),
   }));
   const owner = new Map(range.workouts.flatMap((w) => {
     const id = matchActivityId(w.match);
