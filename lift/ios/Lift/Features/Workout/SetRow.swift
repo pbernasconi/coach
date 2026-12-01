@@ -24,7 +24,7 @@ nonisolated enum RestingRow {
 }
 
 /// One set in the grid: its badge, the same set last time, weight and reps pills that open the editor (which never
-/// logs), and a check that logs it in one tap (or un-logs it). Skip and Remove sit in the context menu (Remove is also
+/// logs; a tap anywhere else on the row opens it too, Paolo 2026-12-01), and a check that logs it in one tap (or un-logs it). Skip and Remove sit in the context menu (Remove is also
 /// in the editor). While a rest runs before this set, its check is a ring filling through the rest and "Rest 0:36 /
 /// 2:00" takes the place of last time, so the rest adds no height. At accessibility sizes the row stacks, so nothing
 /// is cut off.
@@ -60,6 +60,8 @@ struct SetRow: View {
         .background(rest != nil ? theme.palette.accentSoft.opacity(RestingRow.washOpacity) : .clear)
         .koboAnimation(.state, value: rest != nil)
         .overlay(alignment: .top) { Separator() }  // edge to edge of the card
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onEdit)  // the whole row opens the editor; the pills and the check keep their own taps
         .contextMenu {
             if item.status == .planned {
                 Button("Skip set", systemImage: "forward", action: onSkip)
@@ -93,6 +95,9 @@ struct SetRow: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: item.title))
             .accessibilityValue(previousLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(Text("Edit weight and reps"))
+            .accessibilityAction(.default, onEdit)
             pill(item.weight, label: weightLabel)
                 .frame(width: weightWidth)
             pill(item.reps, label: repsLabel)
