@@ -51,12 +51,12 @@ public struct BarbellSetup: Codable, Hashable, Sendable {
         }
     }
 
-    /// A 20 kg bar with 25/20/15/10/5/2.5/1.25, or a 45 lb bar with 45/35/25/10/5/2.5; no collars. The heavy plates
-    /// come in 4 pairs (6 of 45 lb), the rest in 2.
+    /// A 20 kg bar with 20/15/10/5/2.5/1.25, or a 45 lb bar with 45/35/25/10/5/2.5; no collars. The heavy plates
+    /// come in 4 pairs (6 of 45 lb), the rest in 2. 25 kg plates are listed but off: most gyms top out at 20 kg.
     public static func standard(_ unit: WeightUnit) -> BarbellSetup {
         switch unit {
         case .kg:
-            let on: Set<Double> = [25, 20, 15, 10, 5, 2.5, 1.25]
+            let on: Set<Double> = [20, 15, 10, 5, 2.5, 1.25]
             let sizes: [Double] = [25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5]
             let plates = sizes.map { GymPlate(size: $0, isAvailable: on.contains($0), pairs: $0 >= 20 ? 4 : 2) }
             return BarbellSetup(unit: .kg, bar: 20, plates: plates, collar: 0)
