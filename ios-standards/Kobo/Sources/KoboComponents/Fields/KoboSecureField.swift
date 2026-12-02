@@ -170,7 +170,7 @@ extension View {
         @State private var newPassword = "Correct7"  // pragma: allowlist secret
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.lg) {
                     KoboSecureField("Password", text: $password)
                     KoboSecureField(

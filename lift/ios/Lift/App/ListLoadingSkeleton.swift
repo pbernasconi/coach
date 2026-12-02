@@ -23,7 +23,7 @@ struct ListLoadingSkeleton: View {
 #if DEBUG
     private struct ListLoadingSkeletonPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
                     ListLoadingSkeleton(rows: 3)
                     ListLoadingSkeleton(title: "Recent", rows: 2, showsLeading: false)

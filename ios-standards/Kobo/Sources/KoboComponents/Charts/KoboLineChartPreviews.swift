@@ -27,7 +27,7 @@ import SwiftUI
         @Environment(\.koboTheme) private var theme
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
                     trend
                     curve

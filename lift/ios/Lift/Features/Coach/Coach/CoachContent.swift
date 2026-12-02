@@ -166,7 +166,7 @@ private struct CoachEmptyState: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxxl) {
                     ChatGreeting(verbatim: state.greeting, String(localized: "How can Coach help?")) {
                         CoachMark(size: Size.iconLg)

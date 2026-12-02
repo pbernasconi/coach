@@ -54,7 +54,7 @@ extension DetailSection where Accessory == EmptyView {
 #if DEBUG
     private struct DetailSectionPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     DetailSection("Steps") {
                         CatalogSteps(steps: ["Stand tall under the bar.", "Sit down and back.", "Drive up."])

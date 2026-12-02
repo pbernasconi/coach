@@ -71,7 +71,7 @@ public struct ChatQuestions: View {
 
     private struct ChatQuestionsPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xl) {
                     ChatQuestions(sampleQuestions) { _ in }
                     ChatQuestionCard(sampleQuestions[1]) { _ in }

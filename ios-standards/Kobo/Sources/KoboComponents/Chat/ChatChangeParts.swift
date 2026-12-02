@@ -213,7 +213,7 @@ struct ChatChangeFooter: View {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ChatChangeCard(
                     verbatim: "Move the review, lunch on Wednesday",
                     summary: "3 changes · Tue 3 to Wed 4 Mar",

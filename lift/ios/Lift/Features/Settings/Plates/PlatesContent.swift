@@ -16,7 +16,7 @@ struct PlatesContent: View {
     let send: (PlatesAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 SegmentedPicker(
                     "Unit",

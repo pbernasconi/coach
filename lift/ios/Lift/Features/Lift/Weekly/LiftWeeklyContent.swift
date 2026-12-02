@@ -9,7 +9,7 @@ struct LiftWeeklyContent: View {
     let send: (LiftWeeklyAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             AppResourcePage(state.weekly, onRetry: { send(.retryTapped) }, onConnect: { send(.connectTapped) }) {
                 weekly in
                 AppSectionView(nil, section: weekly.weeks) { weeks in

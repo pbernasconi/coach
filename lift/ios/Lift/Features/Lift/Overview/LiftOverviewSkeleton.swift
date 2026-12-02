@@ -29,7 +29,7 @@ struct LiftOverviewSkeleton: View {
 #if DEBUG
     private struct LiftOverviewSkeletonPreview: View {
         var body: some View {
-            ScrollView { LiftOverviewSkeleton().pageColumn().padding(.top, Space.sm) }
+            KoboScrollView { LiftOverviewSkeleton().pageColumn().padding(.top, Space.sm) }
                 .screenCanvas()
                 .koboTheme(.lift)
         }

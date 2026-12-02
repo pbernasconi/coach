@@ -152,7 +152,7 @@ public struct MenuSelectField<Value: Hashable & Sendable>: View {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 FieldGroup {
                     MenuSelectField(
                         "Size",

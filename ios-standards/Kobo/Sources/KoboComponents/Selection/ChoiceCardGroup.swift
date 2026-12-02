@@ -156,7 +156,7 @@ extension ChoiceCardGroup where Illustration == EmptyView {
         @State private var days: Set<String> = ["focus", "errands"]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     ChoiceCardGroup("Today's plan", options: SelectionSamples.dayPlans, selection: $template)
                     ChoiceCardGroup(

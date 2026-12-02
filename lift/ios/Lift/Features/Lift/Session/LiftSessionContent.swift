@@ -49,7 +49,7 @@ struct LiftSessionContent: View {
 
     /// Loading, a session not yet done, or one with no drawn muscle: the page scrolls under the bar.
     private var scrollPage: some View {
-        ScrollView {
+        KoboScrollView {
             if state.detail.isGone {
                 LiftSessionGoneView(onBack: { send(.backTapped) })
                     .pageColumn()
