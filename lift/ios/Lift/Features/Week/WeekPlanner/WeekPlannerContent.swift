@@ -26,9 +26,7 @@ struct WeekPlannerContent: View {
                 status
                 page
             }
-            .padding(.bottom, Space.xxl)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        } footer: {
             if state.loaded != nil { PlannerStepBar(state: state, send: send) }
         }
         .koboSheet(
@@ -92,14 +90,12 @@ struct PlannerStepBar: View {
     let send: (WeekPlannerAction) -> Void
 
     var body: some View {
-        PinnedFooter {
-            HStack(spacing: Space.sm) {
-                if state.step != .lastWeek {
-                    Button("Back") { send(.backTapped) }
-                        .buttonStyle(.kobo(.secondary))
-                }
-                forward.frame(maxWidth: .infinity)
+        HStack(spacing: Space.sm) {
+            if state.step != .lastWeek {
+                Button("Back") { send(.backTapped) }
+                    .buttonStyle(.kobo(.secondary))
             }
+            forward.frame(maxWidth: .infinity)
         }
     }
 

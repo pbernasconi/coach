@@ -32,6 +32,7 @@ extension View {
 
 /// Watches the scroll view it is applied to, so the footer knows when content runs under it.
 private struct PinnedFooterHost<Footer: View>: ViewModifier {
+    @Environment(\.koboTheme) private var theme
     let style: PinnedFooterStyle
     let isPresented: Bool
     let footer: Footer
@@ -50,12 +51,20 @@ private struct PinnedFooterHost<Footer: View>: ViewModifier {
             }
             // A bar, not a plain inset: content scrolling under it softens and blurs away, like it does under the
             // tab bar, so floating glass buttons never sit on hard-edged rows.
-            .safeAreaBar(edge: .bottom, spacing: 0) {
+            .safeAreaBar(edge: .bottom, spacing: clearance) {
                 if isPresented {
                     PinnedFooter(style: style, showsEdge: contentIsUnder) { footer }
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
+    }
+
+    /// Room between the end of the content and the footer. Glass buttons float on a fade that reaches
+    /// `ScrollEdgeFade.reach` above them, so the last row stops above the fade, sharp and clear of the buttons; the
+    /// material bar is opaque and needs none.
+    private var clearance: CGFloat {
+        guard isPresented else { return 0 }
+        return PinnedFooter<EmptyView>.resolve(style, surface: theme.surfaceStyle) == .glass ? ScrollEdgeFade.reach : 0
     }
 }
 
@@ -100,9 +109,11 @@ public struct PinnedFooter<Content: View>: View {
         }
     }
 
-    private var resolvedStyle: PinnedFooterStyle {
+    private var resolvedStyle: PinnedFooterStyle { Self.resolve(style, surface: theme.surfaceStyle) }
+
+    static func resolve(_ style: PinnedFooterStyle, surface: Theme.SurfaceStyle) -> PinnedFooterStyle {
         guard style == .automatic else { return style }
-        return theme.surfaceStyle == .glass ? .glass : .material
+        return surface == .glass ? .glass : .material
     }
 }
 
