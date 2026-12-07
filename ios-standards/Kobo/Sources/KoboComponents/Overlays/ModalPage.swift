@@ -11,9 +11,9 @@ import SwiftUI
 ///
 /// It owns a `NavigationStack`, so it can push detail pages; their Cancel is the system back button.
 ///
-/// A `footer` pins actions to the bottom (a step's Back and Next) as a `.pinnedFooter` on the page's own scroll view, so
-/// the last field always scrolls clear of them. Don't add a bottom bar from outside the page: the scroll view inside its
-/// `NavigationStack` doesn't make room for it, and the end of the content stays hidden under the buttons.
+/// A `footer` pins actions to the bottom (a step's Back and Next) as a `.pinnedFooter` on the page's own scroll
+/// view, so the last field always scrolls clear of them. Don't add a bottom bar from outside the page: the scroll
+/// view inside its `NavigationStack` doesn't make room for it, and the end of the content stays under the buttons.
 public struct ModalPage<Content: View, Footer: View>: View {
     @Environment(\.koboTheme) private var theme
     @Environment(\.dismiss) private var dismiss
@@ -142,9 +142,16 @@ extension ModalPage where Footer == EmptyView {
         @ViewBuilder content: () -> Content
     ) {
         self.init(
-            title, subtitle: subtitle, confirmLabel: confirmLabel, isConfirmEnabled: isConfirmEnabled,
-            hasChanges: hasChanges, closesOnConfirm: closesOnConfirm, onCancel: onCancel, onConfirm: onConfirm,
-            content: content, footer: { EmptyView() }
+            title,
+            subtitle: subtitle,
+            confirmLabel: confirmLabel,
+            isConfirmEnabled: isConfirmEnabled,
+            hasChanges: hasChanges,
+            closesOnConfirm: closesOnConfirm,
+            onCancel: onCancel,
+            onConfirm: onConfirm,
+            content: content,
+            footer: { EmptyView() }
         )
     }
 
@@ -161,9 +168,16 @@ extension ModalPage where Footer == EmptyView {
         @ViewBuilder content: () -> Content
     ) {
         self.init(
-            verbatim: title, subtitle: subtitle, confirmLabel: confirmLabel, isConfirmEnabled: isConfirmEnabled,
-            hasChanges: hasChanges, closesOnConfirm: closesOnConfirm, onCancel: onCancel, onConfirm: onConfirm,
-            content: content, footer: { EmptyView() }
+            verbatim: title,
+            subtitle: subtitle,
+            confirmLabel: confirmLabel,
+            isConfirmEnabled: isConfirmEnabled,
+            hasChanges: hasChanges,
+            closesOnConfirm: closesOnConfirm,
+            onCancel: onCancel,
+            onConfirm: onConfirm,
+            content: content,
+            footer: { EmptyView() }
         )
     }
 }
