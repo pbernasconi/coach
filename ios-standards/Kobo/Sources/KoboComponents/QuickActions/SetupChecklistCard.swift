@@ -116,7 +116,7 @@ public struct SetupChecklistCard: View {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 SetupChecklistCard("Finish setting up", steps: steps, onHide: {}) { id in
                     steps = steps.map {
                         $0.id == id ? .init(id: $0.id, title: $0.title, caption: $0.caption, isDone: true) : $0

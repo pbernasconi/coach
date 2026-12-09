@@ -123,7 +123,7 @@ private struct ListSectionSeparator: ViewModifier {
 #if DEBUG
     private struct ListSectionPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     SectionHeader("Flat (top-level lists)")
                     sections

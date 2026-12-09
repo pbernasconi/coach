@@ -81,7 +81,7 @@ extension KoboTextField where Leading == EmptyView, Trailing == EmptyView {
         @FocusState private var focus: Int?
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.lg) {
                     KoboTextField("Name", text: $name, prompt: "Your first name", helper: "Shown to your team")
                         .focused(by: $focus, equals: 0)

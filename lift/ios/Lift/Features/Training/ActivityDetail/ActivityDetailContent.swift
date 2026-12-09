@@ -82,7 +82,7 @@ private struct ActivityScrollPage: View {
     let send: (ActivityDetailAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             AppResourcePage(
                 state.workout,
                 onRetry: { send(.retryTapped) },

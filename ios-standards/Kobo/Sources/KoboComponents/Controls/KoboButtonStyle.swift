@@ -125,7 +125,7 @@ private enum ButtonGlass {
         @Environment(\.koboTheme) private var theme
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.md) {
                     Button("Primary") {}.buttonStyle(.kobo(.primary, width: .full))
                     Button("Secondary") {}.buttonStyle(.kobo(.secondary, width: .full))

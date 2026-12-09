@@ -206,7 +206,7 @@ public struct KoboCalendar: View {
         }
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     KoboCalendar(selection: $date, today: today, bounds: DateBounds(minDate: today))
                     KoboCalendar(today: today, markers: history) { date = $0 }

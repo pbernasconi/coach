@@ -92,7 +92,7 @@ extension CardSection where Header == Text? {
 #if DEBUG
     private struct CardPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xl) {
                     Text("A plain card with some text that wraps onto a second line.")
                         .koboCard()

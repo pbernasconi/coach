@@ -124,7 +124,7 @@ extension RadioRow where Trailing == EmptyView {
         @State private var day = "focus"
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ListSection("Today's plan") {
                     RadioRow("Focus", subtitle: "Deep work, no meetings", isSelected: day == "focus") { day = "focus" }
                     RadioRow(

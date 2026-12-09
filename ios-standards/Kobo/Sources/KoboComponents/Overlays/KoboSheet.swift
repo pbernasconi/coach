@@ -112,7 +112,7 @@ public struct KoboSheet<Content: View, Footer: View>: View {
             OverlaySheetHeader(title: title, onClose: requestClose, confirm: confirm)
                 .overlayReportsHeight { measurements.header = $0 }
             FittedHeightLayout {
-                ScrollView {
+                KoboScrollView {
                     VStack(alignment: .leading, spacing: Space.lg) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .pageGutter()

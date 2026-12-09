@@ -8,7 +8,7 @@ struct TemplatesContent: View {
     let send: (TemplatesAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 switch state.templates {
                 case .loading:

@@ -280,6 +280,10 @@ and a second reader (web dashboard, coach scripts).
   `.koboActionSheet` / `.koboModalPage` over `.sheet` and `.confirmationDialog`, `.koboConfirm` for
   confirmations, `Toast` via `ToastCenter` for transient messages. The wrappers carry the accessibility,
   Dynamic Type, unsaved-changes and haptic behaviour that raw controls leave to each screen.
+- `UI-13` **MUST** A page that scrolls up and down uses `KoboScrollView`, never a bare `ScrollView { }`. It pins
+  its content to the scroll view's width, so one child that asks for more width (an unwrapped line, a fixed
+  frame, a long tag) cannot make the page wider than the screen and let it slide left and right. Sideways
+  carousels stay `ScrollView(.horizontal)`. `ios-guard.sh` enforces it.
 
 ## 10. Platform features
 

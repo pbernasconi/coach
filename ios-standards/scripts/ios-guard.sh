@@ -61,6 +61,7 @@ RULES=(
   'UI-12~\.searchable\(~Use .koboSearchable so search behaves the same everywhere.~notkobo'
   'UI-12~\.(sheet|fullScreenCover)\(~Use .koboSheet, .koboActionSheet or .koboModalPage.~notkobo'
   'UI-12~\.confirmationDialog\(~Use .koboConfirm or .koboActionSheet.~notkobo'
+  'UI-13~(^|[^A-Za-z.])ScrollView( *\{|\(\.vertical|\(showsIndicators)~Use KoboScrollView: a vertical page must never pan sideways (ScrollView(.horizontal) is fine).~all'
 )
 
 for f in "${FILES[@]}"; do
