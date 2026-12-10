@@ -69,8 +69,8 @@ The Garmin job's side of the planned runs (`scripts/garmin/workouts.py`). Bearer
 `{ from, to, ops: [{ op: 'create' | 'update' | 'delete', activityId, hash, date, workout, remote }] }` for the next
 14 days: `workout` is Garmin workout JSON (`src/lib/workouts/garmin.mjs`), `remote` is what Garmin has now
 (`{ workoutId, scheduleId, date }`). POST takes `{ results: [{ activityId, op, ok, error?, hash, remote }] }` (at most
-200) and stores them in `workout_syncs`. Indoor rides go to Zwift from the Mac (`scripts/zwift-workouts.mjs`), not
-through an API.
+200) and stores them in `workout_syncs`. Every planned ride goes to Zwift through intervals.icu (`/api/cron/workouts`),
+not through this route.
 
 ## Health
 

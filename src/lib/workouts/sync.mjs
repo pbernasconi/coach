@@ -1,7 +1,7 @@
 // Coach's structured workouts on the devices, with no service in between (docs/research/structured-workouts.md):
 // - runs → the Garmin watch: Coach builds Garmin's workout JSON; scripts/garmin (the Garmin job, which holds the
 //   Garmin login) uploads it, puts it on the date, reads it back and reports (GET/POST /api/workouts/garmin);
-// - indoor rides → Zwift: scripts/zwift-workouts.mjs on the Mac writes .zwo files into Zwift's workouts folder.
+// - rides → Zwift: scripts/zwift-workouts.mjs on the Mac writes .zwo files into Zwift's workouts folder.
 // Coach is the source. workout_syncs remembers what each device has (a hash of what was sent), so a run creates,
 // updates or deletes only what changed. Workouts made on the devices by hand are never touched. Pure, except
 // loadSyncRows; node --test.
@@ -10,12 +10,12 @@ import { createHash } from 'node:crypto';
 import { toGarmin } from './garmin.mjs';
 import { toZwo } from './zwo.mjs';
 
-/** Which device a planned workout goes to: 'garmin' (runs), 'zwift' (indoor rides), or null (Coach only). */
+/** Which device a planned workout goes to: 'garmin' (runs), 'zwift' (every ride, so Paolo can ride it indoors), or null. */
 export function deviceOf(row) {
   const w = row.steps;
   if (!w || row.status === 'skipped') return null;
   if (w.sport === 'run') return 'garmin';
-  if (w.sport === 'ride' && /zwift|indoor|virtual|trainer/i.test(`${row.title} ${row.workout_type ?? ''}`)) return 'zwift';
+  if (w.sport === 'ride') return 'zwift';
   return null;
 }
 
@@ -29,7 +29,7 @@ const noteOf = (row) => String(row.description ?? '').split('\n')[0].slice(0, 30
 const DEVICE_OF_TARGET = { garmin: 'garmin', zwift: 'zwift', intervals: 'zwift' };
 
 /**
- * The intervals.icu event for an indoor ride: our .zwo. The name starts with the date: Zwift's partner sync wants
+ * The intervals.icu event for a ride: our .zwo. The name starts with the date: Zwift's partner sync wants
  * unique names (docs/research/zwift-sync.md §3b, §6). The uid is a label only: intervals.icu sets its own.
  */
 export function intervalsEvent(row) {

@@ -1,4 +1,4 @@
-// The cloud path to Zwift: Coach sends each planned indoor ride to intervals.icu as a .zwo; intervals.icu, an
+// The cloud path to Zwift: Coach sends each planned ride to intervals.icu as a .zwo; intervals.icu, an
 // official Zwift partner, uploads the coming week to Zwift every day, so the iPad shows it (Workouts → Custom →
 // Intervals.icu; today's on the home screen). Coach stays the source: intervals.icu only passes the files on.
 // API: https://intervals.icu/api/v1/docs, Basic auth "API_KEY" + the athlete's personal key.
@@ -45,7 +45,7 @@ export function connectionProblems(athlete) {
 }
 
 /**
- * Sends the indoor rides from `from` to `to` to intervals.icu: create or update by uid, delete the ones the plan
+ * Sends the rides from `from` to `to` to intervals.icu: create or update by uid, delete the ones the plan
  * dropped, read each back for Zwift upload errors (push_errors), and store the state in workout_syncs.
  * @returns {Promise<{ skipped?: string, created: number, updated: number, deleted: number, kept: number, errors: string[], warnings: string[] }>}
  */

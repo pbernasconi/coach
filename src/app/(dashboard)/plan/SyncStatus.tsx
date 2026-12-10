@@ -9,13 +9,12 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-US'
 
 /**
  * Where the steps went, as a small chip for the modal header: runs to the Garmin calendar (the Garmin job, hourly),
- * indoor rides to Zwift (every 30 minutes). Outdoor rides stay in Coach. A ride also gets its .zwo download.
+ * every ride to Zwift (hourly), so it can be ridden indoors. A ride also gets its .zwo download.
  */
 export default function SyncStatus({ w }: { w: CalendarWorkout }) {
   if (!w.steps) return null;
   const ride = w.steps.sport === 'ride';
-  const indoor = ride && /zwift|indoor|virtual|trainer/i.test(`${w.title} ${w.workoutType ?? ''}`);
-  const target = !ride ? 'garmin' : indoor ? 'zwift' : null;
+  const target = ride ? 'zwift' : 'garmin';
   const s = target ? w.syncs[target] : undefined;
   const name = target === 'garmin' ? 'Garmin' : 'Zwift';
   const state = !s ? 'pending' : s.status === 'ok' ? 'ok' : 'error';
