@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "check:changed": "node scripts/check-changed.mjs",
-    "test": "node --test --test-concurrency=${TEST_WORKERS:-4} scripts/*.test.mjs src/lib/*.test.mjs src/lib/plan/*.test.mjs src/lib/planner/*.test.mjs src/lib/lift-dashboard/*.test.mjs src/lib/lift-sync/*.test.mjs src/lib/calendar-sync/*.test.mjs src/lib/strava-sync/*.test.mjs src/lib/performance/*.test.mjs src/lib/vitals/*.test.mjs src/lib/activity/*.test.mjs src/lib/goals/*.test.mjs src/lib/workouts/*.test.mjs src/lib/lift/*.test.mjs src/lib/notifications/*.test.mjs src/lib/settings/*.test.mjs src/lib/workout/*.test.mjs src/lib/coach-chat/*.test.mjs src/lib/ai-usage/*.test.mjs src/components/coach-chat/*.test.mjs",
+    "test": "node --test --test-concurrency=${TEST_WORKERS:-4} --test-reporter=${TEST_REPORTER:-spec} scripts/*.test.mjs src/lib/*.test.mjs src/lib/plan/*.test.mjs src/lib/planner/*.test.mjs src/lib/lift-dashboard/*.test.mjs src/lib/lift-sync/*.test.mjs src/lib/calendar-sync/*.test.mjs src/lib/strava-sync/*.test.mjs src/lib/performance/*.test.mjs src/lib/vitals/*.test.mjs src/lib/activity/*.test.mjs src/lib/goals/*.test.mjs src/lib/workouts/*.test.mjs src/lib/lift/*.test.mjs src/lib/notifications/*.test.mjs src/lib/settings/*.test.mjs src/lib/workout/*.test.mjs src/lib/coach-chat/*.test.mjs src/lib/ai-usage/*.test.mjs src/components/coach-chat/*.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:studio": "drizzle-kit studio",
     "db:migrate": "node scripts/db/migrate.mjs --yes",

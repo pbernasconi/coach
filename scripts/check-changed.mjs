@@ -3,7 +3,8 @@
  * The fast local check (`npm run check:changed`): type check, lint, and tests for what this branch changed against
  * origin/main, with uncommitted and untracked files. CI (.github/workflows/web.yml) still checks everything.
  *
- * A stacked branch can name its base: `npm run check:changed -- my-base`. The steps run one at a time, so many agents can check at once on one machine.
+ * A stacked branch can name its base: `npm run check:changed -- my-base`.
+ * The steps run one at a time, so many agents can check at once on one machine.
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -40,7 +41,7 @@ export function planSteps(files) {
 
   // `node --test` cannot find related tests, and some tests read other files (prompts, CSS, Python). The full run
   // takes seconds.
-  if (web) steps.push({ name: 'test', cwd: '.', cmd: ['npm', 'test', '-s', '--', '--test-reporter=dot'] });
+  if (web) steps.push({ name: 'test', cwd: '.', cmd: ['npm', 'test', '-s'] });
 
   if (kobo.length) {
     steps.push({ name: 'kobo conformance', cwd: KOBO, cmd: ['npm', 'run', '-s', 'conformance'] });
@@ -48,12 +49,12 @@ export function planSteps(files) {
     // Vitest follows imports only: CSS that a test reads, the setup file and the config need the full suite.
     const runAll = paths.some((p) => /^(?:src|tests)\/.*\.css$|^tests\/setup\.ts$|^(?:package|tsconfig)\.json$|^vitest\.config/.test(p));
     const related = paths.filter((p) => /^(?:src|tests)\//.test(p) && (CODE.test(p) || p.endsWith('.json')));
-    if (runAll) steps.push({ name: 'kobo test', cwd: KOBO, cmd: ['npx', 'vitest', 'run'] });
+    if (runAll) steps.push({ name: 'kobo test', cwd: KOBO, cmd: ['npx', 'vitest', 'run', '--reporter=dot', '--silent'] });
     else if (related.length) {
       steps.push({
         name: 'kobo test',
         cwd: KOBO,
-        cmd: ['npx', 'vitest', 'related', ...related, '--run', '--passWithNoTests'],
+        cmd: ['npx', 'vitest', 'related', ...related, '--run', '--passWithNoTests', '--reporter=dot', '--silent'],
       });
     }
   }
@@ -72,10 +73,12 @@ function main() {
   const files = changedFiles(against);
   const steps = planSteps(files);
   console.log(`${files.length} changed file(s) against ${against}: ${steps.map((s) => s.name).join(', ') || 'nothing to check'}`);
+  // Short output: agents read it.
+  const env = { ...process.env, TEST_REPORTER: 'dot' };
   const failed = [];
   for (const { name, cwd, cmd } of steps) {
     const start = Date.now();
-    const { status } = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT + cwd, stdio: 'inherit' });
+    const { status } = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT + cwd, stdio: 'inherit', env });
     if (status !== 0) failed.push(name);
     console.log(`${status === 0 ? '✓' : '✗'} ${name} (${((Date.now() - start) / 1000).toFixed(1)}s)`);
   }
