@@ -35,6 +35,9 @@ test('a Kobo component: both type checks, conformance and its related tests', ()
   assert.deepEqual(cmd(steps, 'kobo test').slice(1, 4), ['vitest', 'related', 'src/components/Button.tsx']);
 });
 
-test('Kobo tokens run the full Kobo suite: a test reads the CSS from disk', () => {
-  assert.deepEqual(cmd(plan('web-standards/kobo-web/src/tokens/tokens.css'), 'kobo test').slice(0, 3), ['npx', 'vitest', 'run']);
+test('Kobo tokens or config run the one test that reads the CSS from disk, not the full suite', () => {
+  for (const file of ['src/tokens/tokens.css', 'vitest.config.ts']) {
+    const kobo = cmd(plan(`web-standards/kobo-web/${file}`), 'kobo test');
+    assert.deepEqual(kobo.slice(1, 4), ['vitest', 'related', 'tests/brandContrast.test.ts']);
+  }
 });

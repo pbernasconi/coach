@@ -6,7 +6,6 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['tests/setup.ts'],
-    pool: 'threads',
     // Few workers, so many agents can run tests on one machine.
     maxWorkers: Number(process.env.TEST_WORKERS ?? 4),
   },

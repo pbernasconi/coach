@@ -46,11 +46,13 @@ export function planSteps(files) {
   if (kobo.length) {
     steps.push({ name: 'kobo conformance', cwd: KOBO, cmd: ['npm', 'run', '-s', 'conformance'] });
     const paths = kobo.filter((f) => f.exists).map((f) => f.path.slice(KOBO.length));
-    // Vitest follows imports only: CSS that a test reads, the setup file and the config need the full suite.
-    const runAll = paths.some((p) => /^(?:src|tests)\/.*\.css$|^tests\/setup\.ts$|^(?:package|tsconfig)\.json$|^vitest\.config/.test(p));
     const related = paths.filter((p) => /^(?:src|tests)\//.test(p) && (CODE.test(p) || p.endsWith('.json')));
-    if (runAll) steps.push({ name: 'kobo test', cwd: KOBO, cmd: ['npx', 'vitest', 'run', '--reporter=dot', '--silent'] });
-    else if (related.length) {
+    // Vitest follows imports only, and brandContrast reads the CSS from disk. For a config or setup change it is one
+    // quick test that proves the config loads; CI runs the full suite.
+    if (paths.some((p) => /\.css$|^tests\/setup\.ts$|^(?:package|tsconfig)\.json$|^vitest\.config/.test(p))) {
+      related.push('tests/brandContrast.test.ts');
+    }
+    if (related.length) {
       steps.push({
         name: 'kobo test',
         cwd: KOBO,
@@ -78,9 +80,11 @@ function main() {
   const failed = [];
   for (const { name, cwd, cmd } of steps) {
     const start = Date.now();
-    const { status } = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT + cwd, stdio: 'inherit', env });
+    const { status, signal, error } = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT + cwd, stdio: 'inherit', env });
     if (status !== 0) failed.push(name);
-    console.log(`${status === 0 ? '✓' : '✗'} ${name} (${((Date.now() - start) / 1000).toFixed(1)}s)`);
+    // A run that another process stopped is not a test failure: say so.
+    const why = error ? `: ${error.message}` : signal ? `: stopped by ${signal}` : status ? `: exit ${status}` : '';
+    console.log(`${status === 0 ? '✓' : '✗'} ${name} (${((Date.now() - start) / 1000).toFixed(1)}s)${why}`);
   }
   if (failed.length) {
     console.error(`Failed: ${failed.join(', ')}`);
