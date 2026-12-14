@@ -2,6 +2,8 @@ import {
   Meter,
   MoneyDisplay,
   StatTile,
+  TimeGridEvent,
+  eventLaneStyle,
   formatCompactMoney,
   formatDelta,
   formatMultiple,
@@ -58,6 +60,15 @@ export function DisplaySection() {
             </div>
           ))}
           <Meter value={0.5} size="md" label="Progress" />
+        </div>
+      </Specimen>
+      <Specimen title="TimeGridEvent" wide>
+        <div className="relative h-60 w-48 border-l border-line">
+          <TimeGridEvent name="Walk to the station" time="9:45–10:00" shortTime="9:45" height={11} style={{ top: 0, ...eventLaneStyle({ lane: 0, lanes: 1 }) }} />
+          <TimeGridEvent name="Plan the trip" time="10:00–10:30" shortTime="10:00" height={22} style={{ top: 12, ...eventLaneStyle({ lane: 0, lanes: 1 }) }} />
+          <TimeGridEvent name="Recipe tasting with the whole team" time="11:00–12:00" height={46} style={{ top: 60, ...eventLaneStyle({ lane: 0, lanes: 1 }) }} />
+          <TimeGridEvent as="button" name="Pack bags" time="13:00–15:00" height={94} style={{ top: 120, ...eventLaneStyle({ lane: 0, lanes: 2 }) }} />
+          <TimeGridEvent name="Call a taxi" time="13:30–14:30" height={46} style={{ top: 144, ...eventLaneStyle({ lane: 1, lanes: 2 }) }} />
         </div>
       </Specimen>
       <Specimen title="Number formats" wide>

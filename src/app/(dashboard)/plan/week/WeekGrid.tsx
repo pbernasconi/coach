@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { TimeGridEvent, eventLanes, eventLaneStyle } from '@kobo/web';
 import { cn } from '@/lib/utils';
 import type { DraftEvent } from '@/lib/plan/planner-week';
 import type { CalendarBlock, WeekWhere } from '@/lib/plan/planning-context';
@@ -25,6 +26,8 @@ const SPAN_ONE = [5, 23] as const;
 const SPAN_ALL = [0, 24] as const;
 const MIN_HOUR = 44;
 const SNAP = 15;
+/** The least height of an event in px: one line of text. */
+const MIN_EVENT = 10;
 /** The hour labels' column, one per time zone of the week. */
 const ZONE_COL = 48;
 /** Night where he is: 22:00 to 6:00 on that day's clock, shaded. */
@@ -269,6 +272,11 @@ export default function WeekGrid({
           ))}
           {week.map((d) => {
             const mode = modes?.[d];
+            // Events that overlap sit side by side; Coach's sessions lie over his calendar.
+            const blocks = calendar.filter((c) => !c.allDay && c.start).flatMap((c) => spots(c.date, c.start!, c.minutes).filter((s) => s.date === d).map((s) => ({ c, s })));
+            const blockLanes = eventLanes(blocks.map(({ s }) => ({ from: s.from, to: Math.max(s.to, s.from + SNAP) })));
+            const sessions = timed.map((e) => ({ e, v: viewOf(e) })).filter(({ v }) => v.date === d);
+            const sessionLanes = eventLanes(sessions.map(({ e, v }) => ({ from: minutesOf(v.time), to: minutesOf(v.time) + Math.max(e.minutes ?? 30, SNAP) })));
             const off = (drafted && !writing && !events.some((e) => e.date === d)) || mode === 'rest' || mode === 'sick';
             return (
               <div key={d} className={cn('relative border-r border-border/60', mode && DAY_STYLE[mode].column)}
@@ -291,40 +299,42 @@ export default function WeekGrid({
                     </div>
                   );
                 })}
-                {calendar.filter((c) => !c.allDay && c.start).flatMap((c) => spots(c.date, c.start!, c.minutes).filter((s) => s.date === d).map((s) => ({ c, s })))
-                  .map(({ c, s }, i) => {
-                    const top = Math.max(0, y(s.from));
-                    const end = Math.min(bottom, y(s.to));
-                    return (
-                      <div key={i} title={`${clock(c.start)}${multi && zoneOfDay(c.date) !== viewTz ? ` ${placeOf(c.date)?.short ?? ''}` : ''} ${c.title}`}
-                        className="absolute inset-x-1 overflow-hidden rounded-md bg-muted px-1.5 py-0.5 text-[11px] leading-tight text-muted-foreground"
-                        style={{ top: top + 1, height: Math.max(14, end - top - 2) }}>
-                        {c.title}
-                      </div>
-                    );
-                  })}
-                {timed.filter((e) => viewOf(e).date === d).map((e) => {
-                  const v = viewOf(e);
+                {blocks.map(({ c, s }, i) => {
+                  const top = Math.max(0, y(s.from));
+                  const end = Math.min(bottom, y(s.to));
+                  const away = multi && zoneOfDay(c.date) !== viewTz ? ` ${placeOf(c.date)?.short ?? ''}` : '';
+                  const until = minutesOf(c.start!) + c.minutes;
+                  return (
+                    <TimeGridEvent key={i} name={c.title} title={`${clock(c.start)}${away} ${c.title}`}
+                      time={`${clock(c.start)}–${clock(timeOf(until % 1440))}${away}`} shortTime={`${clock(c.start)}${away}`}
+                      className="bg-muted text-muted-foreground"
+                      height={Math.max(MIN_EVENT, end - top - 2)} style={{ top: top + 1, ...eventLaneStyle(blockLanes[i]) }} />
+                  );
+                })}
+                {sessions.map(({ e, v }, i) => {
                   const dragging = drag?.index === e.index ? drag : null;
                   const top = y(minutesOf(v.time));
-                  const height = Math.max(20, Math.min(((e.minutes ?? 30) / 60) * HOUR, bottom - top) - 2);
-                  const small = height < 34;
+                  const height = Math.max(MIN_EVENT, Math.min(((e.minutes ?? 30) / 60) * HOUR, bottom - top) - 2);
                   const away = multi && zoneOfDay(e.date) !== viewTz ? ` ${placeOf(e.date)?.short ?? ''}` : '';
                   return (
-                    <button
+                    <TimeGridEvent
                       key={e.index}
-                      type="button"
+                      as="button"
+                      name={e.title}
+                      time={`${clock(e.start)}${away} · ${hm(e.minutes)}`}
+                      shortTime={`${clock(e.start)}${away}`}
+                      badge={e.hard && <span className="shrink-0 rounded bg-rose-600 px-1 text-[9px] font-bold leading-[14px] text-white">HARD</span>}
+                      height={height}
                       aria-label={`${e.title}, ${weekday(e.date)} ${clock(e.start)}${away}, ${hm(e.minutes)}. Drag to move.`}
                       style={{
                         ...sportStyle(e),
+                        ...eventLaneStyle(sessionLanes[i]),
                         top: top + 1,
-                        height,
                         transform: dragging ? `translate(${dragging.dx}px, ${dragging.dy}px)` : undefined,
                         zIndex: dragging ? 30 : 10,
                       }}
                       className={cn(
-                        'absolute inset-x-1 cursor-grab touch-none overflow-hidden rounded-md border-l-[3px] px-1.5 text-left',
-                        small ? 'py-0' : 'py-1',
+                        'cursor-grab touch-none',
                         selected === e.index && 'ring-2 ring-ring',
                         changed.has(`${e.date}|${e.title}`) && 'outline-dashed outline-[1.5px] outline-offset-[-1px]',
                         dragging?.moved && 'cursor-grabbing shadow-lg',
@@ -344,13 +354,7 @@ export default function WeekGrid({
                         setDrag(null);
                       }}
                       onPointerCancel={() => setDrag(null)}
-                    >
-                      <span className={cn('flex items-center gap-1 truncate font-semibold', small ? 'text-[11px] leading-[18px]' : 'text-xs')}>
-                        <span className="truncate">{e.title}</span>
-                        {e.hard && <span className="shrink-0 rounded bg-rose-600 px-1 text-[9px] font-bold leading-[14px] text-white">HARD</span>}
-                      </span>
-                      {!small && <span className="block truncate text-[11px] opacity-80">{clock(e.start)}{away} · {hm(e.minutes)}</span>}
-                    </button>
+                    />
                   );
                 })}
               </div>
