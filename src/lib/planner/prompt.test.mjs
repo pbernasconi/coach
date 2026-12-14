@@ -45,3 +45,9 @@ test('submit_plan streams its input and needs only a plan', () => {
   assert.equal(SUBMIT_TOOL.eager_input_streaming, true);
   assert.deepEqual(SUBMIT_TOOL.input_schema.required, ['plan']);
 });
+
+test('a revision names the days Paolo arranged himself', () => {
+  const m = (plan) => userMessage({ request: { kind: 'weekly', weekStart: '2026-12-14' }, profileMd: 'P', revise: { note: 'n', plan } });
+  assert.match(m({ placedDays: ['2026-12-14'] }), /arranged these days himself: 2026-12-14\./);
+  assert.doesNotMatch(m({}), /arranged these days/);
+});

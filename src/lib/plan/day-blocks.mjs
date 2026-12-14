@@ -1,7 +1,8 @@
 // Paolo's rule (2026-10-24, src/lib/planner/prompts/coaching.md): one session a day, or one stacked block. He drops a second
 // session that comes hours after the first, and he won't run after a lift. This turns any day a plan gives two or
 // more timed sessions into one block: runs before lifts, each session starting when the one before it ends.
-// rowsFromPlan applies it, so every accepted plan gets it. Pure, so node --test can run it.
+// rowsFromPlan applies it, so every accepted plan gets it, except on the days Paolo arranged himself by moving a
+// session (plan.placedDays, draft.mjs): there his times stay. Pure, so node --test can run it.
 
 import { sportOf } from './week.mjs';
 
@@ -24,9 +25,10 @@ function at(day, min) {
  * The plan's events with each day's timed sessions stacked into one block, and a line per day it changed.
  * The array order (and so each event's import key) stays the same; only start and end move.
  * @param {any[]} events
+ * @param {string[]} [placedDays]  days left as they are
  * @returns {{ events: any[], changes: string[] }}
  */
-export function stackDays(events) {
+export function stackDays(events, placedDays = []) {
   const out = events.map((e) => ({ ...e }));
   const changes = [];
   const byDay = new Map();
@@ -37,6 +39,7 @@ export function stackDays(events) {
     const sport = sportOf(e);
     if (sport === 'rest') return;
     const day = s.slice(0, 10);
+    if (placedDays.includes(day)) return;
     if (!byDay.has(day)) byDay.set(day, []);
     byDay.get(day).push({ i, sport, start: minutes(s), len: minutes(end) - minutes(s) });
   });
@@ -61,6 +64,26 @@ export function stackDays(events) {
     if (moved) changes.push(`${day}: ${order.map((it) => out[it.i].title).join(' → ')} stacked into one block from ${at(day, items[0].start).slice(11, 16)}.`);
   }
   return { events: out, changes };
+}
+
+/**
+ * The days Paolo arranged himself on the planning screen.
+ * @param {any} plan @returns {string[]}
+ */
+export function placedDaysOf(plan) {
+  return Array.isArray(plan?.placedDays) ? plan.placedDays.map(String) : [];
+}
+
+/**
+ * `plan` with the placed days of `from` (the draft it was made from), or none. The planner can't set them itself.
+ * @param {any} plan @param {any} from
+ */
+export function withPlacedDays(plan, from) {
+  if (!plan || typeof plan !== 'object') return plan;
+  const out = { ...plan };
+  delete out.placedDays;
+  const days = placedDaysOf(from);
+  return days.length ? { ...out, placedDays: days } : out;
 }
 
 /** @typedef {{ i: number, sport: string, start: number, len: number }} Item */

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stackDays } from './day-blocks.mjs';
+import { stackDays, withPlacedDays } from './day-blocks.mjs';
 
 const ev = (title, start, end, extra = {}) => ({ title, start, end, ...extra });
 
@@ -51,4 +51,9 @@ test('stackDays: keeps the array order, so import keys stay the same', () => {
   ]);
   assert.equal(events[0].title, '🏋️ Lift');
   assert.equal(events[0].start, '2026-10-27T07:20:00');
+});
+
+test('withPlacedDays: a new version keeps the placed days of its draft, never the planner\'s own', () => {
+  assert.deepEqual(withPlacedDays({ a: 1, placedDays: ['x'] }, { placedDays: ['2026-12-14'] }), { a: 1, placedDays: ['2026-12-14'] });
+  assert.deepEqual(withPlacedDays({ a: 1, placedDays: ['x'] }, null), { a: 1 });
 });

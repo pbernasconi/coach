@@ -11,6 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toIso } from '@/lib/db-time.mjs';
+import { withPlacedDays } from '@/lib/plan/day-blocks.mjs';
 import { checkPlan } from '@/lib/plan/proposal.mjs';
 import { checkProposal, todayOf } from '@/lib/plan/rules.mjs';
 import { claimRequest, failRequest, planOf, saveDraftSoFar, submitPlan, type PlanRequest } from '@/lib/plan/proposals';
@@ -70,12 +71,12 @@ export async function loadPlannerStatus(userId: string): Promise<PlannerStatus> 
 
 /**
  * Checks a draft: the format first (a plan that fails it can't be saved), then Paolo's rules. `today` is the
- * check-in's day (R17: past days stay as they were).
+ * check-in's day (R17: past days stay as they were); `from` is the draft a change starts from (its placed days stay Paolo's).
  */
-export function checkDraft(raw: unknown, opts: { weekStart: string; request: PlanRequest; context: unknown; today: string | null }): CheckResult {
+export function checkDraft(raw: unknown, opts: { weekStart: string; request: PlanRequest; context: unknown; today: string | null; from?: unknown }): CheckResult {
   const expanded = expandRoutines(raw);
   const problems = expanded.problems;
-  const plan = stampZones(expanded.plan, whereOf(opts.context));
+  const plan = withPlacedDays(stampZones(expanded.plan, whereOf(opts.context)), opts.from);
   const format = [...problems, ...checkPlan(plan, opts.weekStart).errors];
   if (format.length) return { ok: false, problems: format, saveable: false };
   const { issues } = checkProposal(plan, opts);
@@ -149,7 +150,7 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     const onDraft = (partial: unknown) => {
       if (busy) return;
       busy = true;
-      writing = saveDraftSoFar(userId, proposalId, stampZones(expandRoutines(partial).plan, whereOf(context)))
+      writing = saveDraftSoFar(userId, proposalId, withPlacedDays(stampZones(expandRoutines(partial).plan, whereOf(context)), revise?.plan))
         .catch((e) => console.error('Planner draft so far:', e instanceof Error ? e.message : e))
         .finally(() => { busy = false; });
     };
@@ -162,14 +163,14 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
         request, profileMd: profile.md, today, revise, now: checkin ? nowWhere(context, today) : null,
         currentWeek: checkin ? await currentWeekText(sql, userId, request.weekStart) : null,
       }),
-      check: (plan) => checkDraft(plan, { weekStart: request.weekStart, request, context, today }),
+      check: (plan) => checkDraft(plan, { weekStart: request.weekStart, request, context, today, from: revise?.plan }),
       effort: EFFORT,
       deadline: started + BUDGET_MS,
       stopAt: started + STOP_MS,
       onDraft,
     });
     await writing;
-    const plan = result.plan ? stampZones(expandRoutines(result.plan).plan, whereOf(context)) : null;
+    const plan = result.plan ? withPlacedDays(stampZones(expandRoutines(result.plan).plan, whereOf(context)), revise?.plan) : null;
     const saved = plan ? await submitPlan(userId, proposalId, plan, result.summary ?? summaryOf(plan), context) : null;
     const ok = Boolean(saved && !('error' in saved));
     await sql`

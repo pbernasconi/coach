@@ -2,6 +2,7 @@
 // scripts/planner-prompt.mjs): the same bytes on every call, so it is cached. The user message is the week to plan.
 // Pure.
 
+import { placedDaysOf } from '../plan/day-blocks.mjs';
 import { PROMPT_VERSION, SOURCES } from './prompt-sources.generated.mjs';
 
 export { PROMPT_VERSION };
@@ -26,9 +27,11 @@ export function userMessage({ request, profileMd, today = null, currentWeek = nu
       : `Plan the week of ${request.weekStart} (weekStart must be that Monday).`,
   ];
   if (revise) {
+    const placed = placedDaysOf(revise.plan);
     parts.push(
       `Paolo asked for changes to this plan. Keep what he didn't mention.\n<paolo_note>\n${revise.note}\n</paolo_note>\n` +
-      `<previous_plan>\n${JSON.stringify(revise.plan)}\n</previous_plan>`,
+      `<previous_plan>\n${JSON.stringify(revise.plan)}\n</previous_plan>` +
+      (placed.length ? `\nPaolo arranged these days himself: ${placed.join(', ')}. Keep their sessions at the same times, apart or not, unless his note says otherwise.` : ''),
     );
   }
   if (checkin) parts.push(`<current_week>\n${currentWeek ?? 'No plan for this week yet.'}\n</current_week>`);

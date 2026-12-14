@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
@@ -70,11 +70,8 @@ export default function WeekPlanner({ initial }: { initial: PlannerWeek }) {
   const ready = p?.status === 'proposed';
   const onPlan = !ready && !drafting && data.planned.length > 0;
 
-  const refresh = async () => {
-    const next = await plannerWeekAction(data.weekStart);
-    if (next) setData(next);
-    return next;
-  };
+  // Counts the changes: the answer to an older one never covers a newer one (two quick drags).
+  const changes = useRef(0);
 
   // While Coach drafts, look again every few seconds until the draft is ready or failed: the sessions written so far
   // fill the calendar. A run the server lost is marked failed after 6 minutes (proposals.ts sweep), so this never
@@ -110,13 +107,16 @@ export default function WeekPlanner({ initial }: { initial: PlannerWeek }) {
 
   const run = (label: string, fn: () => Promise<{ ok: true } | { error: string }>, after?: () => void) =>
     start(async () => {
+      const n = ++changes.current;
       const r = await fn();
       if ('error' in r) toast.error(r.error);
       else {
         after?.();
         if (label) toast.success(label);
       }
-      await refresh();
+      if (n !== changes.current) return;
+      const next = await plannerWeekAction(data.weekStart);
+      if (next && n === changes.current) setData(next);
     });
 
   const draft = () => run(ready ? 'Coach is redrawing the week.' : 'Coach is drafting your week.', () => draftWeekAction(data.weekStart, { ...answers }), () => setStep('draft'));
