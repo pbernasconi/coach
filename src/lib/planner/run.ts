@@ -11,26 +11,21 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toIso } from '@/lib/db-time.mjs';
-import { checkPlan } from '@/lib/plan/proposal.mjs';
-import { checkProposal, todayOf } from '@/lib/plan/rules.mjs';
 import { claimRequest, failRequest, planOf, saveDraftSoFar, submitPlan, type PlanRequest } from '@/lib/plan/proposals';
 import { monthSpend as spendOn, recordAiUsage } from '@/lib/ai-usage/store';
 import { PLANNER_FEATURES } from '@/lib/ai-usage/usage.mjs';
 import { PLANNER_MONTHLY_CAP_USD } from './cost.mjs';
 import { currentWeekText } from './current-week.mjs';
-import { isBadToolJson, MODEL, planWithClaude, type CheckResult, type Live } from './loop.mjs';
-import { doneThisWeek, plannerBrief, travels } from './brief.mjs';
+import { isBadToolJson, MODEL, type Live } from './loop.mjs';
+import { EFFORT, planWeek } from './plan-week.mjs';
 import { buildProfile } from './profile.mjs';
-import { PROMPT_VERSION, systemPrompt, userMessage } from './prompt.mjs';
-import { expandRoutines, summaryOf } from './routines.mjs';
-import { stampZones } from '../plan/where.mjs';
+import { PROMPT_VERSION } from './prompt.mjs';
+import { summaryOf } from './routines.mjs';
 
 /** The last Claude request starts before this; the function stops at 300 s (maxDuration). */
 const BUDGET_MS = 170_000;
 /** Every Claude request has ended by this, with time left to save the plan before the 300 s stop. */
 const STOP_MS = 280_000;
-/** How hard the planner works. Low: the rules are checked in code and sent back when broken. */
-const EFFORT = 'low';
 
 type Row = Record<string, unknown>;
 
@@ -64,49 +59,6 @@ export async function loadPlannerStatus(userId: string): Promise<PlannerStatus> 
     cap: PLANNER_MONTHLY_CAP_USD,
     lastRun: last ? { at: toIso(last.created_at), status: String(last.status), costUsd: Number(last.cost_usd) } : null,
   };
-}
-
-/**
- * Checks a draft: the format first (a plan that fails it can't be saved), then Paolo's rules. `today` is the
- * check-in's day (R17: past days stay as they were).
- */
-export function checkDraft(raw: unknown, opts: { weekStart: string; request: PlanRequest; context: unknown; today: string | null }): CheckResult {
-  const expanded = expandRoutines(raw);
-  const problems = expanded.problems;
-  const plan = stampZones(expanded.plan, whereOf(opts.context));
-  const format = [...problems, ...checkPlan(plan, opts.weekStart).errors];
-  if (format.length) return { ok: false, problems: format, saveable: false };
-  const { issues } = checkProposal(plan, opts);
-  const fails = issues.filter((i: { level: string }) => i.level === 'fail').map((i: { id: string; message: string }) => `${i.id}: ${i.message}`);
-  return fails.length ? { ok: false, problems: fails, saveable: true } : { ok: true };
-}
-
-/** "14:05 in Geneva (Europe/Zurich), Mon 23 Nov": the time now where he is today, for a check-in. */
-function nowWhere(context: unknown, today: string | null): string | null {
-  const days = (context as { where?: { date: string; tz: string; label?: string; short?: string }[] } | null)?.where ?? [];
-  const home = (context as { home?: { tz?: string } } | null)?.home?.tz ?? 'America/Los_Angeles';
-  const d = days.find((x) => x.date === today);
-  const tz = d?.tz ?? home;
-  const at = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  return `${at} in ${d?.short ?? d?.label ?? tz} (${tz})`;
-}
-
-/**
- * The plan a run starts from: the one Paolo wants changed, and for a check-in what he did this week, without the
- * sessions of days that have passed (R17). Null for a new week.
- */
-function baseOf(plan: unknown, checkin: { today: string | null; done: unknown[] } | null): Record<string, unknown> | null {
-  const base = plan && typeof plan === 'object' ? (plan as Record<string, unknown>) : null;
-  if (!checkin) return base;
-  const ahead = (xs: unknown, day: (x: Row) => unknown) =>
-    (Array.isArray(xs) ? (xs as Row[]) : []).filter((x) => !checkin.today || String(day(x) ?? '').slice(0, 10) >= checkin.today);
-  return { ...base, completed: checkin.done, events: ahead(base?.events, (e) => e.start), rest: ahead(base?.rest, (r) => r.day) };
-}
-
-/** The profile's days with their zones (profile.mjs `where`). */
-function whereOf(context: unknown): { date: string; tz: string }[] {
-  const w = (context as { where?: unknown } | null)?.where;
-  return Array.isArray(w) ? (w as { date: string; tz: string }[]) : [];
 }
 
 const STOPS: Record<string, string> = {
@@ -149,43 +101,33 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     const profile = await buildProfile(sql, { userId, weekOf: request.weekStart });
     const context: Record<string, unknown> = { ...profile.json };
     delete context.user;
-    const checkin = request.kind === 'checkin';
-    const today = checkin ? todayOf(context) : null;
-    // "Ask for changes": the plan Paolo commented on. Claude sends only the days that change; the rest stays as it was.
-    const revise = request.revise ? { note: request.revise.note, plan: await planOf(userId, request.revise.fromId) } : null;
-    const done = checkin && today ? doneThisWeek(context, request.weekStart, today) : [];
-    const base = baseOf(revise?.plan, checkin ? { today, done } : null);
+    // The plan Paolo commented on ("Ask for changes").
+    const revisePlan = request.revise ? await planOf(userId, request.revise.fromId) : null;
     // The week so far goes on the planning screen while Claude writes the rest (one write at a time).
     let writing: Promise<unknown> = Promise.resolve();
     let busy = false;
-    const onDraft = (partial: unknown, live: Live) => {
+    const onDraft = (partial: Record<string, unknown>, live: Live) => {
       if (busy) return;
       busy = true;
-      const plan = stampZones(expandRoutines(partial).plan, whereOf(context));
-      writing = saveDraftSoFar(userId, proposalId, { ...plan, live })
+      writing = saveDraftSoFar(userId, proposalId, { ...partial, live })
         .catch((e) => console.error('Planner draft so far:', e instanceof Error ? e.message : e))
         .finally(() => { busy = false; });
     };
-    const result = await planWithClaude({
+    const result = await planWeek({
       // One retry at most, and every request ends by stopAt: the function stops at 300 s (maxDuration), and a run
       // cut off there would leave the screen drafting until the 6-minute sweep.
       client: new Anthropic({ timeout: 280_000, maxRetries: 1 }),
-      system: systemPrompt({ travel: travels(context, request), checkin, change: Boolean(revise?.plan) }),
-      user: userMessage({
-        request, brief: plannerBrief(profile.md, context, request.weekStart, { today }), today, done,
-        revise: revise?.plan ? { note: revise.note, plan: base } : null, now: checkin ? nowWhere(context, today) : null,
-        currentWeek: checkin ? await currentWeekText(sql, userId, request.weekStart) : null,
-      }),
-      weekStart: request.weekStart,
-      base,
-      check: (plan) => checkDraft(plan, { weekStart: request.weekStart, request, context, today }),
-      effort: EFFORT,
+      request,
+      md: profile.md,
+      context,
+      revisePlan,
+      currentWeek: request.kind === 'checkin' ? await currentWeekText(sql, userId, request.weekStart) : null,
       deadline: started + BUDGET_MS,
       stopAt: started + STOP_MS,
       onDraft,
     });
     await writing;
-    const plan = result.plan ? stampZones(expandRoutines(result.plan).plan, whereOf(context)) : null;
+    const plan = result.plan;
     const saved = plan ? await submitPlan(userId, proposalId, plan, summaryOf(plan), context) : null;
     const ok = Boolean(saved && !('error' in saved));
     await sql`

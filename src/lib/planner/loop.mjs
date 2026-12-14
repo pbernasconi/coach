@@ -3,9 +3,9 @@
 // The client is passed in, so the tests drive it with a fake. No database here (run.ts saves the result).
 //
 // Speed and cost (2026-12-13, the week of 2026-12-14): Opus 5.5 with the full prompt took 36–39 s and about $0.25 a
-// draft, half of it hidden thinking. Sonnet 5.5 with the short prompt, no thinking before it writes (between_tools),
-// and Coach's code filling in the sessions takes 10–17 s and $0.04–0.07, with its first words on screen after 1 s:
-// it writes Paolo a short text on the week first, then the tool call.
+// draft, half of it hidden thinking. Sonnet 5.5 with the short prompt, low effort, and Coach's code
+// filling in the sessions takes 10–12 s for a change and 13–28 s for a week, at $0.03–0.06 (npm run eval:planner). It
+// thinks, writes Paolo a short text on the week, then makes the tool call; he watches all three.
 
 import { addUsage, NO_USAGE } from './cost.mjs';
 import { applyWeek, SUBMIT_WEEK, weekSoFar } from './week-plan.mjs';
@@ -19,6 +19,9 @@ export const MAX_TURNS = 5;
 export const DRAFT_EVERY_MS = 600;
 /** Requests sent again when the plan came back as broken JSON (eager input streaming does not check it). */
 export const MAX_BAD_JSON = 2;
+
+/** It thinks before it writes: without that it did its sums, and the days it dropped, in the text to Paolo. He watches the summary. */
+export const THINKING = { type: 'adaptive', display: 'summarized' };
 
 /** Whether `text` is one complete, valid JSON value. @param {string} text */
 function strictJson(text) {
@@ -43,7 +46,7 @@ export function isBadToolJson(e) {
 /**
  * @typedef {{ ok: true } | { ok: false, problems: string[], saveable: boolean }} CheckResult
  *   saveable: the plan imports (only rules failed), so it can still go to Paolo when the repairs run out
- * @typedef {{ step: 'writing' | 'fixing', problems?: string[], text?: string }} Live  what Coach is doing, for the planning screen; text: what it writes to Paolo before the week
+ * @typedef {{ step: 'writing' | 'fixing', problems?: string[], thought?: string, text?: string }} Live  what Coach is doing, for the planning screen; thought: the summary of its thinking; text: what it writes to Paolo before the week
  * @typedef {{ plan: any, turns: number, submits: number, firstDraftProblems: string[] | null,
  *   usage: typeof NO_USAGE, model: string, stop: string }} PlanResult
  */
@@ -82,8 +85,7 @@ export async function planWithClaude({ client, system, user, weekStart, base = n
         max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        // Sonnet writes the week straight away; code checks it, so thinking first only added a long wait.
-        thinking: { type: 'between_tools' },
+        thinking: THINKING,
         output_config: { effort },
         // No prompt cache: drafts are hours apart, and writing the cache costs more than a short prompt.
         system,
@@ -106,12 +108,16 @@ export async function planWithClaude({ client, system, user, weekStart, base = n
       // The week streams in as Claude writes the tool call: hand on its words and sessions every DRAFT_EVERY_MS, so the
       // planning screen fills while Claude works.
       let last = -Infinity;
-      stream.on('text', (/** @type {string} */ _delta, /** @type {string} */ text) => {
-        live = { ...live, text };
+      const hand = (/** @type {Partial<Live>} */ words) => {
+        // A fix is a few words on the fix: the text on the week stays on screen.
+        if (live.step === 'fixing') return;
+        live = { ...live, ...words };
         if (now() - last < DRAFT_EVERY_MS) return;
         last = now();
         onDraft(weekSoFar(plan, {}, weekStart), live);
-      });
+      };
+      stream.on('thinking', (/** @type {string} */ _delta, /** @type {string} */ thought) => hand({ thought }));
+      stream.on('text', (/** @type {string} */ _delta, /** @type {string} */ text) => hand({ text }));
       stream.on('inputJson', (/** @type {string} */ _delta, /** @type {any} */ snapshot) => {
         if (!snapshot || typeof snapshot !== 'object' || now() - last < DRAFT_EVERY_MS) return;
         last = now();
@@ -172,12 +178,12 @@ export async function planWithClaude({ client, system, user, weekStart, base = n
       } else {
         // A plan that only breaks a rule still goes to Paolo (with the rule shown) if the repairs run out.
         if (c.saveable && (!best || c.problems.length < (best.problems ?? Infinity))) best = { plan, problems: c.problems.length };
-        live = { step: 'fixing', problems: c.problems };
+        live = { ...live, step: 'fixing', problems: c.problems };
         onDraft?.(weekSoFar(plan, {}, weekStart), live);
         const last = submits >= MAX_SUBMITS;
         results.push({
           type: 'tool_result', tool_use_id: call.id, is_error: true,
-          content: `${last ? 'Last try used. ' : ''}Fix these and call submit_week again with only the days that change (notes, decisions and minutes as [], the same headline):\n- ${c.problems.join('\n- ')}`,
+          content: `${last ? 'Last try used. ' : ''}Fix these and call submit_week again with only the days that change and no text (minutes as [], the same headline; notes and decisions as [], or whole again when the fix makes one untrue):\n- ${c.problems.join('\n- ')}`,
         });
       }
     }

@@ -49,8 +49,8 @@ export type Proposal = {
   live: DraftLive | null;
 };
 /** `fixing`: the week broke a rule, and Coach is writing the days that change; `problems` are the rules' messages;
- * `text` is what Coach tells Paolo about the week while it plans it. */
-export type DraftLive = { step: 'writing' | 'fixing'; problems: string[]; text: string | null };
+ * `thought` is the summary of its thinking, `text` what it tells Paolo about the week before it writes it. */
+export type DraftLive = { step: 'writing' | 'fixing'; problems: string[]; thought: string | null; text: string | null };
 
 type Row = Record<string, unknown>;
 
@@ -80,9 +80,10 @@ function toProposal(r: Row): Proposal {
 }
 
 function liveOf(plan: unknown): DraftLive | null {
-  const live = (plan as { live?: { step?: unknown; problems?: unknown; text?: unknown } } | null)?.live;
+  const live = (plan as { live?: { step?: unknown; problems?: unknown; thought?: unknown; text?: unknown } } | null)?.live;
   if (live?.step !== 'writing' && live?.step !== 'fixing') return null;
-  return { step: live.step, problems: Array.isArray(live.problems) ? live.problems.map(String).slice(0, 5) : [], text: typeof live.text === 'string' && live.text.trim() ? live.text : null };
+  const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+  return { step: live.step, problems: Array.isArray(live.problems) ? live.problems.map(String).slice(0, 5) : [], thought: words(live.thought), text: words(live.text) };
 }
 
 function cleanChecks(v: unknown): ProposalChecks | null {

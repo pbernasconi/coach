@@ -2,6 +2,7 @@
 
 `<current_week>` is the week as it is in Coach now, `<done>` is what he did.
 
+- The text before `submit_week` is 40–100 words: what changed, and where each moved session ends up. No line per day.
 - Send `days` from today to Sunday, every one of them. Leave out the days before today, and what he did today.
 - A session today starts 30 min from now or later.
 - `minutes` has 0 for the days before today. The days left keep their share of the 8–10 h, and the lifts reach 2 h with

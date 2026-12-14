@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ArrowUp, Undo2, X } from 'lucide-react';
-import { Button, ChatMarkdown, ChatStatusLine, cn } from '@kobo/web';
+import { Button, ChatMarkdown, ChatStatusLine, ChatThought, cn } from '@kobo/web';
 import type { DraftEvent, PlannerWeek } from '@/lib/plan/planner-week';
 import { freeSlots } from '@/lib/plan/planner-app.mjs';
 import { clock, dayNum, daysToCome, hm, sportVar, weekday } from './plannerUi';
@@ -49,6 +49,7 @@ function liveStep(data: PlannerWeek, changing: boolean): string {
   const p = data.proposal;
   if (p?.live?.step === 'fixing') return 'Fixing what broke your rules';
   if (!p?.live) return 'Reading your calendar, sleep and last two weeks';
+  if (p.live.thought && !p.live.text) return 'Thinking about your week';
   if (changing) return 'Changing the week';
   if (!data.events.length) return 'Planning the week';
   const next = daysToCome(data.weekStart, data.events);
@@ -68,6 +69,7 @@ export function LiveDraft({ data }: { data: PlannerWeek }) {
       {p?.live?.step === 'fixing' && p.live.problems.map((x, i) => (
         <span key={i} className="text-amber-700 dark:text-amber-400">{x.replace(/^R\d+: /, '')}</span>
       ))}
+      {p?.live?.thought && <ChatThought thinking={!p.live.text}>{p.live.thought}</ChatThought>}
       {p?.live?.text && <ChatMarkdown streaming>{p.live.text}</ChatMarkdown>}
       {!p?.live?.text && review?.reasoning.map((r, i) => <p key={i} className="leading-relaxed">{r}</p>)}
       {review && review.decisions.length > 0 && (

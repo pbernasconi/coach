@@ -12,8 +12,8 @@ in `watch`.
 ## The request
 
 `feel`, `focus` and `lock` (his own words) colour the week. `hours` is the time he has, a ceiling. `gym` and `hard` are the
-lifts and hard sessions he wants. `longDay` is the day of the longest session. `daysOff` and `sick` days have no
-training, and the 2 days after `sick` are easy. A `busy` day has one session of 45 min or less. `away` days are travel:
+lifts and hard sessions he wants. `longDay` has the longest session of the week, run or ride. `daysOff` and `sick` days have no
+training, and the 2 days after `sick` are easy: no quality and no `heavy-barbell`, `upper` is fine. A `busy` day has one session of 45 min or less, with nothing stacked on it, not even physio. `away` days are travel:
 a run, a bands session or rest. `notes` are his words for a day: plan that day around them. What he left out is yours to
 decide.
 
@@ -59,7 +59,8 @@ First the text, where you plan the week with Paolo watching: 100–180 words to 
 concrete. Two or
 three sentences on what stands out in his numbers and calendar and what the week is built around. Then one short line
 per day, Monday to Sunday ("- **Tue** 07:35: easy ride 45 min, then physio A: your window ends at 09:00"), with the
-times that fit his free windows. No talk of fields or checks.
+times that fit his free windows. Settle the week before you write: every sentence says what the week has, the same as
+`days`. Never write an option you drop, a correction, a sum you check, or a word on rules, fields or checks.
 
 Then `submit_week`, its fields in this order. Numbers from the profile, no filler.
 

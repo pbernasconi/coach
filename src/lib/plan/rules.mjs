@@ -1,7 +1,7 @@
 // @ts-check
 // Paolo's planning rules as code (src/lib/planner/prompts/coaching.md, plan-structure.md): the checks a plan should pass
 // before he sees it. They report and never change the plan; the import's own fixes (stackDays) come after, so a
-// score is the planner's first draft. The planner checks each draft with them (run.ts checkDraft), submitPlan stores them
+// score is the planner's first draft. The planner checks each draft with them (plan-week.mjs checkDraft), submitPlan stores them
 // with each proposal, and the review shows them. Pure, so node --test can run it.
 //
 // The plan of record: /mnt/project-files/planning/2026-10-25-server-planner-plan.md (Phase 1).

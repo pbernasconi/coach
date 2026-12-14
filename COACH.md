@@ -66,12 +66,16 @@ After editing a prompt file, run `node scripts/planner-prompt.mjs` (it bundles t
 `prompt-sources.generated.mjs`; `npm test` fails when the bundle is stale). A rule that must always hold also goes
 into `src/lib/plan/rules.mjs`, so Coach checks it.
 
+Then run `npm run eval:planner` (about 3 min and $1.40, with `ANTHROPIC_API_KEY` set for that command) and commit
+`scripts/evals/planner-signed.json`. `npm test` fails while the prompt, the tool, the model, the effort or the thinking
+differs from the last run that passed. `--only <regex> --trials 1` tries a few cases first, for cents.
+
 ## Setup and cost
 
 - Vercel: `ANTHROPIC_API_KEY` (the planner), `GITHUB_DISPATCH_TOKEN` (starts `plan-apply.yml` after an accept).
 - GitHub: `CRON_SECRET`, `PROD_DATABASE_URL`, `LIFT_SYNC_TOKEN` (for `sync.yml` and `plan-apply.yml`).
-- Claude Sonnet 5.5, low effort, no thinking before it writes: about $0.04–0.07 a plan and $0.03–0.06 a change
-  (measured 2026-12-13; Opus 5.5 with the long prompt took 36–39 s and about $0.25). The planner stops for the month at
+- Claude Sonnet 5.5, low effort: about $0.03–0.06 and 13–28 s a plan, $0.03–0.05 and 10–12 s a change (33 eval runs on
+  2026-12-13; Opus 5.5 with the long prompt took 36–39 s and about $0.25). The planner stops for the month at
   $25 (`cost.mjs`); Settings → Planner shows the spend and the last run.
 
 ## Preferences and goals

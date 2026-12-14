@@ -33,7 +33,7 @@ test('saves a plan that passes on the first submit', async () => {
   const p = client.calls[0];
   assert.equal(p.system, 'S');
   assert.deepEqual(p.tool_choice, { type: 'auto' });
-  assert.deepEqual(p.thinking, { type: 'between_tools' });
+  assert.deepEqual(p.thinking, { type: 'adaptive', display: 'summarized' });
   assert.ok(r.usage.usd > 0);
 });
 
@@ -131,6 +131,8 @@ test('hands on the words and sessions written so far, then what it fixes', async
         finalMessage: async () => {
           const say = (snapshot, wait) => { t += wait; handlers.inputJson('', snapshot); };
           if (turn++) return reply([submit(week(20))]);
+          handlers.thinking('So', 'So his form is low.');
+          t += 1000;
           handlers.text('Your', 'Your form is −15.');
           t += 1000;
           say({ notes: ['Form'] }, 0);
@@ -142,11 +144,12 @@ test('hands on the words and sessions written so far, then what it fixes', async
     } } },
   };
   const check = (plan) => (lengthOf(plan) === 20 ? { ok: true } : { ok: false, problems: ['R8: too long'], saveable: true });
-  const r = await plan_({ client, check, now: () => t, onDraft: (p, live) => drafts.push([p.review.reasoning[0], p.events.length, live.step, live.problems ?? null, live.text ?? null]) });
+  const r = await plan_({ client, check, now: () => t, onDraft: (p, live) => drafts.push([p.review.reasoning[0], p.events.length, live.step, live.problems ?? null, live.text ?? null, live.thought]) });
   assert.equal(r.stop, 'saved');
+  assert.deepEqual(drafts.map((d) => d.pop()), Array(5).fill('So his form is low.'));
   assert.deepEqual(drafts, [
-    [undefined, 0, 'writing', null, 'Your form is −15.'], ['Form', 0, 'writing', null, 'Your form is −15.'],
-    ['Form −15', 1, 'writing', null, 'Your form is −15.'], [undefined, 1, 'fixing', ['R8: too long'], null],
+    [undefined, 0, 'writing', null, null], [undefined, 0, 'writing', null, 'Your form is −15.'], ['Form', 0, 'writing', null, 'Your form is −15.'],
+    ['Form −15', 1, 'writing', null, 'Your form is −15.'], [undefined, 1, 'fixing', ['R8: too long'], 'Your form is −15.'],
   ]);
 });
 

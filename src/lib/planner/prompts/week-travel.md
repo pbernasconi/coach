@@ -4,6 +4,7 @@ The profile's travel table gives the place, the clock and the body clock of each
 
 - `at` is the local time of where he is that day.
 - A flight day is rest or one short easy session: never during a flight, and not in the 3 hours after landing.
+- Two lifts in the whole week, before or after the flight. Never a third one for the gym there.
 - A trip is a full week when he has free mornings and a gym. A gym within 1.5 km of the stay: `heavy-barbell` or
   `travel-dumbbells`. No gym listed: `travel-dumbbells` in the hotel gym, or `travel-bands` in the room. No rides unless
   there is a bike. `hotel-gym` only when he asks for it.
