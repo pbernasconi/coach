@@ -13,7 +13,9 @@ Nothing plans locally or in a GitHub job.
 - **Any time**, the **Plan <week>** pill in the navbar opens the planning screen (`/plan/week`, full screen; an orange
   dot from Sunday 6 pm). It shows last week (what was done, fitness, how you feel), the week's shape (hours, lifts,
   hard sessions, long day, days off, the calendar events it plans around) and Coach's draft on the real calendar.
-  A week that has started is planned as a check-in. A plan takes 1–3 minutes.
+  A week that has started is planned as a check-in. A plan takes 10–20 seconds, a change 6–10. While Coach
+  works, the panel shows what it thinks of the week as it writes it, then the decisions and the sessions with their
+  reasons (`GET /api/plan/draft`).
 
 ## Changing a draft
 
@@ -27,10 +29,13 @@ up, and **Undo** brings the version before back (`proposals.ts` `reviseRequest`,
 1. Coach stores the request (`plan_proposals`, status `requested`).
 2. It builds the athlete profile for that week (`profile.mjs`) and, for a check-in, the week as it is now
    (`current-week.mjs`).
-3. It sends Claude the system prompt (the four files in `src/lib/planner/prompts/`, cached) and the week (the request,
-   the profile).
-4. Claude hands the plan in with the `submit_plan` tool. Coach checks it in code: the format (`proposal.mjs`) and
-   Paolo's rules (`rules.mjs`). A failed check goes back to Claude as a list to fix, 3 tries at most (`loop.mjs`).
+3. It sends Claude `prompts/week.md` (with the travel, check-in or change page when the week needs it) and the request
+   with the planner's part of the profile (`brief.mjs`): his numbers, the calendar as free windows, the forecast, what
+   he wrote in Lift.
+4. Claude writes Paolo a short text on the week, then hands it in with the `submit_week` tool: session names, minutes and
+   reasons. Coach writes the titles, times, steps and sets (`week-plan.mjs`) and checks the plan: the format
+   (`proposal.mjs`) and Paolo's rules (`rules.mjs`). A failed check goes back to Claude as a list to fix, 3 tries at
+   most (`loop.mjs`). A fix, or a change Paolo asks for, sends only the days that change.
 5. The plan is saved as a proposal; each run is recorded in `plan_runs` (tokens, cost, tries, the rules the first
    draft broke).
 6. The **Coach** tab of the planning screen shows the week, each session's reason, the key decisions and trade-offs, and what to
@@ -48,10 +53,14 @@ the reason, and the planning screen offers to try again.
 
 | File | What it is |
 | --- | --- |
-| `prompts/planner.md` | The job: what Claude gets, the plan JSON it hands in, the review Paolo reads, weather, safety |
+| `prompts/week.md` | The planner's whole prompt: the week's shape, the day, what Claude hands in. Keep it short |
+| `prompts/week-travel.md`, `week-checkin.md`, `week-change.md` | Added to week.md for a trip, a week that has started, a change |
 | `prompts/coaching.md` | The coaching rules: week shape, rotation, strength, physio, one session a day, floor weeks, principles |
 | `prompts/check-in.md` | How to change a week that has started: past days stay, skips by reason |
 | `prompts/plan-structure.md` | The coach's plan: week pattern, workout bank and progressions, lifts, physio, zones |
+
+The planner reads only the `week*.md` files; the Coach chat reads the last three. A coaching rule that changes goes in
+both.
 
 After editing a prompt file, run `node scripts/planner-prompt.mjs` (it bundles them into
 `prompt-sources.generated.mjs`; `npm test` fails when the bundle is stale). A rule that must always hold also goes
@@ -61,7 +70,8 @@ into `src/lib/plan/rules.mjs`, so Coach checks it.
 
 - Vercel: `ANTHROPIC_API_KEY` (the planner), `GITHUB_DISPATCH_TOKEN` (starts `plan-apply.yml` after an accept).
 - GitHub: `CRON_SECRET`, `PROD_DATABASE_URL`, `LIFT_SYNC_TOKEN` (for `sync.yml` and `plan-apply.yml`).
-- Claude Opus 5.5, adaptive thinking, medium effort: about $0.30–0.70 a plan. The planner stops for the month at
+- Claude Sonnet 5.5, low effort, no thinking before it writes: about $0.04–0.07 a plan and $0.03–0.06 a change
+  (measured 2026-12-13; Opus 5.5 with the long prompt took 36–39 s and about $0.25). The planner stops for the month at
   $25 (`cost.mjs`); Settings → Planner shows the spend and the last run.
 
 ## Preferences and goals

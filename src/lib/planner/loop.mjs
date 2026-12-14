@@ -1,17 +1,22 @@
-// The server planner's conversation with Claude: one request with the frozen system prompt (cached) and the week,
-// then submit_plan calls until a plan passes Coach's checks or the caps run out. The client is passed in, so the
-// tests drive it with a fake. No database here (run.ts saves the result).
+// The server planner's conversation with Claude: one request with the prompt and the week, then submit_week calls until
+// a plan passes Coach's checks or the caps run out. A fix sends only the days that change (week-plan.mjs applyWeek).
+// The client is passed in, so the tests drive it with a fake. No database here (run.ts saves the result).
+//
+// Speed and cost (2026-12-13, the week of 2026-12-14): Opus 5.5 with the full prompt took 36–39 s and about $0.25 a
+// draft, half of it hidden thinking. Sonnet 5.5 with the short prompt, no thinking before it writes (between_tools),
+// and Coach's code filling in the sessions takes 10–17 s and $0.04–0.07, with its first words on screen after 1 s:
+// it writes Paolo a short text on the week first, then the tool call.
 
 import { addUsage, NO_USAGE } from './cost.mjs';
-import { SUBMIT_TOOL } from './prompt.mjs';
+import { applyWeek, SUBMIT_WEEK, weekSoFar } from './week-plan.mjs';
 
-export const MODEL = 'claude-opus-5-5';
-/** At most this many submit_plan calls: the first draft and two repairs. */
+export const MODEL = 'claude-sonnet-5-5';
+/** At most this many submit_week calls: the first draft and two repairs. */
 export const MAX_SUBMITS = 3;
 /** Requests to Claude in one run (submits plus a nudge when it answers without submitting). */
 export const MAX_TURNS = 5;
 /** How often a streaming draft is handed on (onDraft). */
-export const DRAFT_EVERY_MS = 2000;
+export const DRAFT_EVERY_MS = 600;
 /** Requests sent again when the plan came back as broken JSON (eager input streaming does not check it). */
 export const MAX_BAD_JSON = 2;
 
@@ -38,29 +43,34 @@ export function isBadToolJson(e) {
 /**
  * @typedef {{ ok: true } | { ok: false, problems: string[], saveable: boolean }} CheckResult
  *   saveable: the plan imports (only rules failed), so it can still go to Paolo when the repairs run out
- * @typedef {{ plan: any, summary: string | null, turns: number, submits: number, firstDraftProblems: string[] | null,
+ * @typedef {{ step: 'writing' | 'fixing', problems?: string[], text?: string }} Live  what Coach is doing, for the planning screen; text: what it writes to Paolo before the week
+ * @typedef {{ plan: any, turns: number, submits: number, firstDraftProblems: string[] | null,
  *   usage: typeof NO_USAGE, model: string, stop: string }} PlanResult
  */
 
 /**
  * @param {{
  *   client: { beta: { messages: { stream: (params: any, opts?: any) => { finalMessage: () => Promise<any>, on?: Function } } } },
- *   system: string, user: string, check: (plan: any) => CheckResult,
+ *   system: string, user: string, weekStart: string, base?: any, check: (plan: any) => CheckResult,
  *   effort?: 'low' | 'medium' | 'high', deadline?: number, now?: () => number, model?: string,
- *   onDraft?: (partial: any) => void, stopAt?: number,
- * }} p  deadline: epoch ms by which the last request must start; stopAt: epoch ms by which every request must have ended
- *   (the server function stops soon after); onDraft: the sessions written so far, while Claude writes
+ *   onDraft?: (partial: any, live: Live) => void, stopAt?: number,
+ * }} p  base: the plan a change starts from (its other days stay); deadline: epoch ms by which the last request must start; stopAt: epoch ms by which every request must have ended
+ *   (the server function stops soon after); onDraft: the week written so far, while Claude writes
  * @returns {Promise<PlanResult>}
  */
-export async function planWithClaude({ client, system, user, check, effort = 'high', deadline = Infinity, stopAt = Infinity, now = Date.now, model = MODEL, onDraft }) {
+export async function planWithClaude({ client, system, user, weekStart, base = null, check, effort = 'low', deadline = Infinity, stopAt = Infinity, now = Date.now, model = MODEL, onDraft }) {
   /** @type {any[]} */
   const messages = [{ role: 'user', content: user }];
   let usage = NO_USAGE;
   let submits = 0;
   /** @type {string[] | null} */
   let firstDraftProblems = null;
-  /** @type {{ plan: any, summary: string | null, problems?: number } | null} */
+  /** @type {{ plan: any, problems?: number } | null} */
   let best = null;
+  // The plan so far: a fix sends only the days that change.
+  let plan = base;
+  /** @type {Live} */
+  let live = { step: 'writing' };
   let nudged = false;
   let badJson = 0;
 
@@ -69,14 +79,15 @@ export async function planWithClaude({ client, system, user, check, effort = 'hi
     const stream = client.beta.messages
       .stream({
         model,
-        max_tokens: 64000,
+        max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        thinking: { type: 'adaptive' },
+        // Sonnet writes the week straight away; code checks it, so thinking first only added a long wait.
+        thinking: { type: 'between_tools' },
         output_config: { effort },
-        // The system prompt is the same bytes every call: cache it (and the tool before it).
-        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral', ttl: '1h' } }],
-        tools: [SUBMIT_TOOL],
+        // No prompt cache: drafts are hours apart, and writing the cache costs more than a short prompt.
+        system,
+        tools: [SUBMIT_WEEK],
         tool_choice: { type: 'auto' },
         messages,
       }, Number.isFinite(stopAt) ? { timeout: Math.max(20_000, stopAt - now()) } : undefined);
@@ -92,16 +103,19 @@ export async function planWithClaude({ client, system, user, check, effort = 'hi
       });
     }
     if (onDraft && typeof stream.on === 'function') {
-      // The plan streams in as Claude writes the tool call: hand on the sessions written so far (the last one may be
-      // half written) every DRAFT_EVERY_MS, so the calendar fills while Claude works.
-      let last = 0;
-      let sent = 0;
-      stream.on('inputJson', (/** @type {string} */ _delta, /** @type {any} */ snapshot) => {
-        const events = snapshot?.plan?.events;
-        if (!Array.isArray(events) || events.length - 1 <= sent || now() - last < DRAFT_EVERY_MS) return;
+      // The week streams in as Claude writes the tool call: hand on its words and sessions every DRAFT_EVERY_MS, so the
+      // planning screen fills while Claude works.
+      let last = -Infinity;
+      stream.on('text', (/** @type {string} */ _delta, /** @type {string} */ text) => {
+        live = { ...live, text };
+        if (now() - last < DRAFT_EVERY_MS) return;
         last = now();
-        sent = events.length - 1;
-        onDraft({ ...snapshot.plan, events: events.slice(0, -1) });
+        onDraft(weekSoFar(plan, {}, weekStart), live);
+      });
+      stream.on('inputJson', (/** @type {string} */ _delta, /** @type {any} */ snapshot) => {
+        if (!snapshot || typeof snapshot !== 'object' || now() - last < DRAFT_EVERY_MS) return;
+        last = now();
+        onDraft(weekSoFar(plan, snapshot, weekStart), live);
       });
     }
     /** @type {any} */
@@ -126,7 +140,7 @@ export async function planWithClaude({ client, system, user, check, effort = 'hi
       // It answered in text. Ask once for the tool call, then give up.
       if (nudged) return result('no_submit');
       nudged = true;
-      messages.push({ role: 'user', content: 'Call submit_plan with the plan; don\'t write it as text.' });
+      messages.push({ role: 'user', content: 'Call submit_week with the week; don\'t write it as text.' });
       continue;
     }
 
@@ -138,29 +152,32 @@ export async function planWithClaude({ client, system, user, check, effort = 'hi
       if (json != null && !strictJson(json)) {
         badJson++;
         submits++;
-        results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'The plan was not valid JSON (an unescaped quote, a trailing comma or a stray character). Call submit_plan again with valid JSON.' });
+        results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'The plan was not valid JSON (an unescaped quote, a trailing comma or a stray character). Call submit_week again with valid JSON.' });
         continue;
       }
-      const input = call.input ?? {};
-      if (call.name !== 'submit_plan' || !input.plan || typeof input.plan !== 'object') {
-        results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'submit_plan needs { plan: {...} }.' });
+      if (call.name !== SUBMIT_WEEK.name) {
+        results.push({ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'Use submit_week.' });
         continue;
       }
       submits++;
-      const summary = typeof input.summary === 'string' ? input.summary.slice(0, 6000) : null;
-      const c = check(input.plan);
+      const applied = applyWeek(plan, call.input ?? {}, weekStart);
+      plan = applied.plan;
+      /** @type {CheckResult} */
+      const c = applied.problems.length ? { ok: false, problems: applied.problems, saveable: false } : check(plan);
       if (firstDraftProblems === null) firstDraftProblems = c.ok ? [] : c.problems;
       if (c.ok) {
-        best = { plan: input.plan, summary };
+        best = { plan };
         saved = true;
         results.push({ type: 'tool_result', tool_use_id: call.id, content: 'Saved. Paolo will review it. Stop here.' });
       } else {
         // A plan that only breaks a rule still goes to Paolo (with the rule shown) if the repairs run out.
-        if (c.saveable && (!best || c.problems.length < (best.problems ?? Infinity))) best = { plan: input.plan, summary, problems: c.problems.length };
+        if (c.saveable && (!best || c.problems.length < (best.problems ?? Infinity))) best = { plan, problems: c.problems.length };
+        live = { step: 'fixing', problems: c.problems };
+        onDraft?.(weekSoFar(plan, {}, weekStart), live);
         const last = submits >= MAX_SUBMITS;
         results.push({
           type: 'tool_result', tool_use_id: call.id, is_error: true,
-          content: `${last ? 'Last try used. ' : ''}Fix these and call submit_plan again:\n- ${c.problems.join('\n- ')}`,
+          content: `${last ? 'Last try used. ' : ''}Fix these and call submit_week again with only the days that change (notes, decisions and minutes as [], the same headline):\n- ${c.problems.join('\n- ')}`,
         });
       }
     }
@@ -172,6 +189,6 @@ export async function planWithClaude({ client, system, user, check, effort = 'hi
 
   /** @param {string} stop @returns {PlanResult} */
   function result(stop) {
-    return { plan: best?.plan ?? null, summary: best?.summary ?? null, turns: messages.filter((m) => m.role === 'assistant').length, submits, firstDraftProblems, usage, model, stop };
+    return { plan: best?.plan ?? null, turns: messages.filter((m) => m.role === 'assistant').length, submits, firstDraftProblems, usage, model, stop };
   }
 }

@@ -32,7 +32,7 @@ export const offPlan = (c) => OFF_PLAN.has(c.op);
 /** A coaching preference Coach keeps (Settings → Coaching preferences), one line. */
 export const MAX_NOTE = 200;
 /**
- * A gym lift's description is the coach's note only (planner.md, "Strength"): Lift plans the exercises, sets, loads and
+ * A gym lift's description is the coach's note only (week.md, `note`): Lift plans the exercises, sets, loads and
  * the barbell warm-up ramp from the template. A longer text is a workout written out by hand, which the phone can't
  * log set by set.
  */

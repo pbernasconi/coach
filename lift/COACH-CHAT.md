@@ -270,7 +270,7 @@ A reply used to take 15–30 s with nothing on screen but the typing dots. Where
   request, at most every 10 minutes per server instance). A repair request reads the message's context from the
   cache too.
 - **Model.** Since 2026-10-27 the chat runs on Sonnet 5.5 (`MODEL` in chat.mjs): about 3 s to the first word where Opus
-  5.5 took about 7 (public benchmarks), at half the price per token. The planner stays on Opus 5.5.
+  5.5 took about 7 (public benchmarks), at half the price per token. The planner runs on it too (since 2026-12-13).
 - Each reply's `meta` keeps `prepMs`, `timing` (first thinking, first word, each request) and `latencyMs`, so the
   next change can be measured.
 

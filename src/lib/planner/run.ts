@@ -18,7 +18,8 @@ import { monthSpend as spendOn, recordAiUsage } from '@/lib/ai-usage/store';
 import { PLANNER_FEATURES } from '@/lib/ai-usage/usage.mjs';
 import { PLANNER_MONTHLY_CAP_USD } from './cost.mjs';
 import { currentWeekText } from './current-week.mjs';
-import { isBadToolJson, MODEL, planWithClaude, type CheckResult } from './loop.mjs';
+import { isBadToolJson, MODEL, planWithClaude, type CheckResult, type Live } from './loop.mjs';
+import { doneThisWeek, plannerBrief, travels } from './brief.mjs';
 import { buildProfile } from './profile.mjs';
 import { PROMPT_VERSION, systemPrompt, userMessage } from './prompt.mjs';
 import { expandRoutines, summaryOf } from './routines.mjs';
@@ -28,10 +29,7 @@ import { stampZones } from '../plan/where.mjs';
 const BUDGET_MS = 170_000;
 /** Every Claude request has ended by this, with time left to save the plan before the 300 s stop. */
 const STOP_MS = 280_000;
-/**
- * How hard the planner thinks. Low: the rules are checked in code and sent back when broken, so the extra thinking
- * of medium bought little and cost a minute or more of waiting.
- */
+/** How hard the planner works. Low: the rules are checked in code and sent back when broken. */
 const EFFORT = 'low';
 
 type Row = Record<string, unknown>;
@@ -93,6 +91,18 @@ function nowWhere(context: unknown, today: string | null): string | null {
   return `${at} in ${d?.short ?? d?.label ?? tz} (${tz})`;
 }
 
+/**
+ * The plan a run starts from: the one Paolo wants changed, and for a check-in what he did this week, without the
+ * sessions of days that have passed (R17). Null for a new week.
+ */
+function baseOf(plan: unknown, checkin: { today: string | null; done: unknown[] } | null): Record<string, unknown> | null {
+  const base = plan && typeof plan === 'object' ? (plan as Record<string, unknown>) : null;
+  if (!checkin) return base;
+  const ahead = (xs: unknown, day: (x: Row) => unknown) =>
+    (Array.isArray(xs) ? (xs as Row[]) : []).filter((x) => !checkin.today || String(day(x) ?? '').slice(0, 10) >= checkin.today);
+  return { ...base, completed: checkin.done, events: ahead(base?.events, (e) => e.start), rest: ahead(base?.rest, (r) => r.day) };
+}
+
 /** The profile's days with their zones (profile.mjs `where`). */
 function whereOf(context: unknown): { date: string; tz: string }[] {
   const w = (context as { where?: unknown } | null)?.where;
@@ -141,15 +151,18 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     delete context.user;
     const checkin = request.kind === 'checkin';
     const today = checkin ? todayOf(context) : null;
-    // "Ask for changes": the plan Paolo commented on, so the planner keeps what he didn't mention.
+    // "Ask for changes": the plan Paolo commented on. Claude sends only the days that change; the rest stays as it was.
     const revise = request.revise ? { note: request.revise.note, plan: await planOf(userId, request.revise.fromId) } : null;
-    // The sessions written so far go on the planning screen while Claude writes the rest (one write at a time).
+    const done = checkin && today ? doneThisWeek(context, request.weekStart, today) : [];
+    const base = baseOf(revise?.plan, checkin ? { today, done } : null);
+    // The week so far goes on the planning screen while Claude writes the rest (one write at a time).
     let writing: Promise<unknown> = Promise.resolve();
     let busy = false;
-    const onDraft = (partial: unknown) => {
+    const onDraft = (partial: unknown, live: Live) => {
       if (busy) return;
       busy = true;
-      writing = saveDraftSoFar(userId, proposalId, stampZones(expandRoutines(partial).plan, whereOf(context)))
+      const plan = stampZones(expandRoutines(partial).plan, whereOf(context));
+      writing = saveDraftSoFar(userId, proposalId, { ...plan, live })
         .catch((e) => console.error('Planner draft so far:', e instanceof Error ? e.message : e))
         .finally(() => { busy = false; });
     };
@@ -157,11 +170,14 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
       // One retry at most, and every request ends by stopAt: the function stops at 300 s (maxDuration), and a run
       // cut off there would leave the screen drafting until the 6-minute sweep.
       client: new Anthropic({ timeout: 280_000, maxRetries: 1 }),
-      system: systemPrompt(),
+      system: systemPrompt({ travel: travels(context, request), checkin, change: Boolean(revise?.plan) }),
       user: userMessage({
-        request, profileMd: profile.md, today, revise, now: checkin ? nowWhere(context, today) : null,
+        request, brief: plannerBrief(profile.md, context, request.weekStart, { today }), today, done,
+        revise: revise?.plan ? { note: revise.note, plan: base } : null, now: checkin ? nowWhere(context, today) : null,
         currentWeek: checkin ? await currentWeekText(sql, userId, request.weekStart) : null,
       }),
+      weekStart: request.weekStart,
+      base,
       check: (plan) => checkDraft(plan, { weekStart: request.weekStart, request, context, today }),
       effort: EFFORT,
       deadline: started + BUDGET_MS,
@@ -170,7 +186,7 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     });
     await writing;
     const plan = result.plan ? stampZones(expandRoutines(result.plan).plan, whereOf(context)) : null;
-    const saved = plan ? await submitPlan(userId, proposalId, plan, result.summary ?? summaryOf(plan), context) : null;
+    const saved = plan ? await submitPlan(userId, proposalId, plan, summaryOf(plan), context) : null;
     const ok = Boolean(saved && !('error' in saved));
     await sql`
       UPDATE plan_runs SET status = ${ok ? 'ok' : 'failed'}, stop = ${result.stop}, turns = ${result.turns}, submits = ${result.submits},

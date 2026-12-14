@@ -8,7 +8,7 @@ import { weekPlaces, zoneOf } from '../plan/where.mjs';
 import { gymsNear, staysOf, walk } from '../plan/stay-gyms.mjs';
 import { label, loadRotation } from '../../../scripts/rotation.mjs';
 import { untrusted } from '../../../scripts/untrusted.mjs';
-import { exerciseLine, noteLines, noteText } from '../../../scripts/lift-notes.mjs';
+import { exerciseLine, noteLines, noteText, ownNotes } from '../../../scripts/lift-notes.mjs';
 import { healthProfileMarkdown } from '../../../scripts/health-profile.mjs';
 import { feedbackLine } from '../plan/feedback.mjs';
 import { blockWeek, liftConsistency } from '../plan/consistency.mjs';
@@ -314,6 +314,8 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
 
   // ===== 8. Lift templates (the strength programming; synced from the Lift app) =====
   const liftTemplates = [];
+  /** The templates' how-to texts, which Lift copies into each session: not Paolo's notes. */
+  const templateNotes = [];
   try {
     const rows = await sql`SELECT entity, id, payload FROM lift_rows WHERE deleted_at IS NULL AND entity IN ('template', 'templateExercise', 'exercise')`;
     const names = new Map(rows.filter((r) => r.entity === 'exercise').map((r) => [String(r.id), r.payload.name]));
@@ -323,6 +325,7 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
         .sort((a, b) => (a.payload.position ?? 0) - (b.payload.position ?? 0))
         .map((r) => {
           const p = r.payload;
+          templateNotes.push(p.note);
           const reps = p.repMin === p.repMax ? `${p.repMin}` : `${p.repMin}–${p.repMax}`;
           const w = p.weightValue ? ` @ ${p.weightValue} ${p.weightUnit ?? ''}`.trimEnd() : '';
           return `${p.setCount} × ${reps}${w} ${names.get(String(p.exerciseID).toLowerCase()) ?? 'exercise'}${p.note ? ` (${p.note})` : ''}`;
@@ -362,9 +365,10 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
       if (!ses.exercises.has(r.pos)) ses.exercises.set(r.pos, { name: r.ex, loadMode: r.lm, note: r.enote, sets: [] });
       ses.exercises.get(r.pos).sets.push(r);
     }
-    for (const ses of bySession.values()) {
-      const lines = [...ses.exercises.values()].map((e) => exerciseLine(e, ses.day < todayLocal));
-      const exercises = [...ses.exercises.values()].map((e) => ({ name: e.name, note: e.note }));
+    const own = ownNotes([...bySession.values()].map((ses) => ({ ...ses, exercises: [...ses.exercises.values()] })), templateNotes);
+    for (const ses of own) {
+      const lines = ses.exercises.map((e) => exerciseLine(e, ses.day < todayLocal));
+      const exercises = ses.exercises.map((e) => ({ name: e.name, note: e.note, setNotes: e.sets.filter((x) => x.status === 'done').map((x) => x.stnote).filter(Boolean) }));
       (ses.day < todayLocal ? liftSessions.logged : liftSessions.planned)
         .push({ day: ses.day, title: ses.title, note: noteText(ses.note), exercises, lines });
     }
