@@ -74,18 +74,6 @@ export function placedDaysOf(plan) {
   return Array.isArray(plan?.placedDays) ? plan.placedDays.map(String) : [];
 }
 
-/**
- * `plan` with the placed days of `from` (the draft it was made from), or none. The planner can't set them itself.
- * @param {any} plan @param {any} from
- */
-export function withPlacedDays(plan, from) {
-  if (!plan || typeof plan !== 'object') return plan;
-  const out = { ...plan };
-  delete out.placedDays;
-  const days = placedDaysOf(from);
-  return days.length ? { ...out, placedDays: days } : out;
-}
-
 /** @typedef {{ i: number, sport: string, start: number, len: number }} Item */
 
 /**

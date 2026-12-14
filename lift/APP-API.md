@@ -1377,7 +1377,7 @@ web's (`src/lib/plan/planner-ops.ts`). `week` is any day of the week (default: t
 }
 ```
 
-- `state`: `none` (no draft: show Draft my week), `drafting` (Coach is working, 1–3 minutes: poll GET every 10 s),
+- `state`: `none` (no draft: show Draft my week), `drafting` (Coach is working, 10–20 seconds: poll GET every 10 s),
   `proposed` (the draft), `failed` (`errorText`, Try again). Sessions, `off`, `totalText`, `checks`, `change`,
   `review` and `issues` are empty or `null` unless `proposed`. `calendar` is Paolo's own events (Coach's are left out).
 - `index` names a session in the actions. `start`/`minutes` place it on a time grid; `slots` are where it can move

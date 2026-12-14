@@ -501,7 +501,7 @@ export async function applyProposal(userId: string, id: string, today: string): 
   for (const u of applied.undo) {
     if (u.op !== 'plan_week') continue;
     afterResponse(() => runPlanner(userId, u.proposalId).then(() => undefined, (e: unknown) => console.error('Coach chat: week draft:', e)));
-    result.push(`Coach is drafting the ${String(u.title ?? 'week').toLowerCase()}. It takes a minute or two; review and accept it on Plan.`);
+    result.push(`Coach is drafting the ${String(u.title ?? 'week').toLowerCase()}. It takes about 15 seconds; review and accept it on Plan.`);
   }
   const touched = new Set([...Object.keys(basis), ...applied.added.filter((x): x is string => Boolean(x))]);
   const after = now ? Object.fromEntries(now.filter((r) => touched.has(r.id)).map((r) => [r.id, fingerprint(r)])) : null;
