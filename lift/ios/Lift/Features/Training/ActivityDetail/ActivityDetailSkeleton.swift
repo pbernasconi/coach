@@ -37,7 +37,7 @@ struct ActivityDetailSkeleton: View {
 #if DEBUG
     private struct ActivityDetailSkeletonPreview: View {
         var body: some View {
-            ScrollView { ActivityDetailSkeleton().pageColumn().padding(.top, Space.sm) }
+            KoboScrollView { ActivityDetailSkeleton().pageColumn().padding(.top, Space.sm) }
                 .screenCanvas()
                 .koboTheme(.lift)
         }

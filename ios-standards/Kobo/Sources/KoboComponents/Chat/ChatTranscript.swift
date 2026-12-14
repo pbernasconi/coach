@@ -64,7 +64,7 @@ where Data.Element: Identifiable {
     public var body: some View {
         let now = Date.now
         let stamped = separators(now: now)
-        return ScrollView(.vertical) {
+        return ScrollView(.vertical) {  // ios-guard: allow scrolls from the bottom; pins its width itself
             // Not lazy: under a bottom anchor, iOS 26 shifts a lazy stack sideways (a thread stays short).
             // swiftlint:disable:next accessibility_trait_for_button
             VStack(alignment: .leading, spacing: Space.xxl) {
@@ -89,7 +89,7 @@ where Data.Element: Identifiable {
             // The tap only closes the keyboard, beside each row's own controls: the transcript is not a button.
             .simultaneousGesture(TapGesture().onEnded { onTap?() })
             // Exactly the scroll view's width: scrolling to the bottom edge must never shift the column sideways.
-            .containerRelativeFrame(.horizontal)
+            .fitsScrollWidth()
             .scrollTargetLayout()
         }
         .scrollPosition($position)

@@ -107,7 +107,7 @@ where Data.Element: Identifiable, Data.Element.ID: Sendable {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     AccordionGroup(days, expanded: $openDay, title: \.name, subtitle: { $0.summary }) { day in
                         Text(verbatim: day.items.joined(separator: "\n"))

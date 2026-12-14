@@ -22,7 +22,7 @@ struct TodaySkeleton: View {
 #if DEBUG
     private struct TodaySkeletonPreview: View {
         var body: some View {
-            ScrollView { TodaySkeleton().pageColumn().padding(.top, Space.sm) }
+            KoboScrollView { TodaySkeleton().pageColumn().padding(.top, Space.sm) }
                 .screenCanvas()
                 .koboTheme(.lift)
         }

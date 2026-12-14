@@ -12,7 +12,7 @@ struct FlowFooterBanner: View {
 
     var body: some View {
         if let cap = FlowFooterLayout.bannerCap(stepHeight: stepHeight) {
-            ScrollView { measured }
+            KoboScrollView { measured }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: FlowFooterLayout.bannerHeight(contentHeight: contentHeight, cap: cap))
         } else {

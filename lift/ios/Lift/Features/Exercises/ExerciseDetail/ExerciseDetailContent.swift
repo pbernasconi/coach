@@ -9,7 +9,7 @@ struct ExerciseDetailContent: View {
     let send: (ExerciseDetailAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             switch state.exercise {
             case .loading:
                 LoadingState()

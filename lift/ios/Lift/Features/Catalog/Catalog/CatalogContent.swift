@@ -9,7 +9,7 @@ struct CatalogContent: View {
     let send: (CatalogAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 switch state.rows {
                 case .loading:

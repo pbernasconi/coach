@@ -33,7 +33,7 @@ public struct InfoSheet<Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.md) {
                 title
                     .font(theme.font(.title2))

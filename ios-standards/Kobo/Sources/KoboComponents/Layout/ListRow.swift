@@ -218,7 +218,7 @@ extension ListRow where Leading == EmptyView, Trailing == EmptyView {
         @State private var isOn = true
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ListSection("Rows") {
                     ListRow("Quiet placeholder", subtitle: "Nothing here yet").listRowEmphasis(.quiet)
                     ListRow("With subtitle", subtitle: "A longer secondary line that wraps", value: "Value")

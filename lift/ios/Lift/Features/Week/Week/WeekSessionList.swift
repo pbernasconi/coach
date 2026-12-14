@@ -12,7 +12,7 @@ struct WeekSessionList: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
                     content
                 }

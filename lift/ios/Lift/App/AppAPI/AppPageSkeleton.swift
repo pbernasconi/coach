@@ -48,7 +48,7 @@ nonisolated enum AppSkeletonMetrics {
 #if DEBUG
     private struct AppPageSkeletonPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
                     AppPageSkeleton()
                     SkeletonListSection().skeletonPage()

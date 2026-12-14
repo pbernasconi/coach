@@ -93,7 +93,7 @@ private struct CaptionRhythm: ViewModifier {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.lg) {
                     ForEach(Array(states.enumerated()), id: \.offset) { _, state in
                         LoadableCaptionSection(state, emptyCaption: "No trips yet", onRetry: {}) { text in

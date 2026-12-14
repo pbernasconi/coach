@@ -10,7 +10,7 @@ struct SettingsContent: View {
     let send: (SettingsAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 SettingsCoachSections(remote: state.remote, send: send)
                 SettingsPhoneSection(section: state.sync, health: state.health, send: send)

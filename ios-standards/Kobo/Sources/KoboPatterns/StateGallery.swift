@@ -30,7 +30,7 @@
         }
 
         public var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     ForEach(fixtures) { fixture in
                         VStack(alignment: .leading, spacing: Space.sm) {

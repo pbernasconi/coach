@@ -1,3 +1,4 @@
+import KoboComponents
 import SwiftUI
 
 /// `-open widgets` with `-demo`: the Coach widget's faces on a made-up Home Screen, at the system's widget sizes, for
@@ -9,7 +10,7 @@ struct HomeWidgetGallery: View {
     var body: some View {
         GeometryReader { proxy in
             let size = WidgetSize(screenWidth: proxy.size.width)
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: 22) {
                     labelled {
                         container(width: size.medium, height: size.side) {

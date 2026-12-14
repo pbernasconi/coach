@@ -85,7 +85,7 @@ public struct ScreenScaffold<Content: View, Toolbar: View, Footer: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 if headerStyle == .inline || kicker != nil || subtitle != nil {
                     ScaffoldHeader(

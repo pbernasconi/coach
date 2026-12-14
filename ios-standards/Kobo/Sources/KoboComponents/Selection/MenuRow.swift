@@ -152,7 +152,7 @@ extension ChoiceMenuPicker where Tag == Value {
         @State private var week = "monday"
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ListSection("Tasks", footer: "Changes apply to new tasks.") {
                     MenuRow(
                         "Units",

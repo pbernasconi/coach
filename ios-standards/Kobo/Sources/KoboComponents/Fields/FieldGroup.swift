@@ -81,7 +81,7 @@ public struct FieldGroup<Content: View>: View {
         @State private var plan = "monthly"
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     FieldGroup("Sign in", helper: "We never share your email") {
                         KoboTextField("Email", text: $email, prompt: "name@example.com")

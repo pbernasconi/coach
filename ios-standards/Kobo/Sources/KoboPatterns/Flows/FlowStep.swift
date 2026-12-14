@@ -85,7 +85,7 @@ public struct FlowStep<Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.xxl) {
                 FlowStepHeading(title: title, subtitle: subtitle)
                 content

@@ -56,7 +56,7 @@ struct LayoutDemo: View {
                 Text("Passport · Charger · Umbrella")
             }
         case .pinnedFooter:
-            ScrollView { Text("Scrolling content").frame(maxWidth: .infinity, minHeight: Size.minTouch * 4) }
+            KoboScrollView { Text("Scrolling content").frame(maxWidth: .infinity, minHeight: Size.minTouch * 4) }
                 .frame(height: Size.minTouch * 5)
                 .pinnedFooter { Button("Save trip") {}.buttonStyle(.kobo(.primary, width: .full)) }
         case .backdropSheet:

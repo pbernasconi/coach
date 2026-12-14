@@ -66,7 +66,7 @@ public struct UpdateGateScreen: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(spacing: Space.lg) {
                 EmptyStateArt(systemImage: symbol, tone: .accent, scale: .large)
                 title

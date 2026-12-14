@@ -89,7 +89,7 @@ public struct LoadableSection<Value: Equatable & Sendable, Content: View>: View 
 
     private struct LoadableSectionGallery: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     LoadableSectionPreview(state: .loading)
                     LoadableSectionPreview(state: .loaded(["Garden plan", "Kitchen remodel"]))

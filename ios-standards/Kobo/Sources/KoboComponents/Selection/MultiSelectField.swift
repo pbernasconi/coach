@@ -108,7 +108,7 @@ public struct MultiSelectField<Value: Hashable & Sendable>: View {
         @State private var plans: Set<String> = ["focus", "meetings", "errands", "off"]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 FieldGroup {
                     MultiSelectField(
                         "Amenities",

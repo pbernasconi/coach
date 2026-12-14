@@ -8,7 +8,7 @@ struct ExercisesContent: View {
     let send: (ExercisesAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 switch state.exercises {
                 case .loading:

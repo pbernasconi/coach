@@ -48,7 +48,7 @@ extension View {
         @State private var roomSize: Double? = 182.4
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     NumberEntry(
                         "Distance",

@@ -69,7 +69,7 @@ public struct ReviewSection<Content: View>: View {
         @Environment(\.koboTheme) private var theme
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xl) {
                     ReviewSection("List", onEdit: {}) {
                         ReviewRow("Date", value: "Mon 14 Oct", onEdit: {})

@@ -10,7 +10,7 @@ struct ActivityPanelPage: View {
     let send: (ActivityDetailAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) { content }
                 .pageColumn()
                 .padding(.vertical, Space.md)

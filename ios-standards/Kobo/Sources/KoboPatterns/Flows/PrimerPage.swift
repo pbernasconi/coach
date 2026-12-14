@@ -39,7 +39,7 @@ public struct PrimerPage<Illustration: View, Extra: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(spacing: Space.xxl) {
                 illustration.padding(.top, Space.xxxl)
                 words
