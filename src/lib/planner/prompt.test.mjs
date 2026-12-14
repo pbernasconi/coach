@@ -49,3 +49,9 @@ test('a check-in message names today, the current week and what he did', () => {
   assert.match(m, /<current_week>\nWeek of 2026-10-26\n<\/current_week>/);
   assert.match(m, /<done>\n2026-10-26 🏃 Run 8 km \(45 min\)/);
 });
+
+test('a revision names the days Paolo arranged himself', () => {
+  const m = (plan) => userMessage({ request: { kind: 'weekly', weekStart: '2026-12-14' }, brief: 'P', revise: { note: 'n', plan } });
+  assert.match(m({ placedDays: ['2026-12-14'] }), /set the times on these days himself: 2026-12-14\./);
+  assert.doesNotMatch(m({}), /set the times/);
+});

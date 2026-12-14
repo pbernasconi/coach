@@ -92,3 +92,17 @@ test('weekText gives a plan back in the names Claude writes', () => {
   assert.equal(lines[2], 'Wed at 07:30: run-vo2-b 55 min [level 1] (next in order)');
   assert.equal(lines[3], 'Thu at 07:30: ride-easy 60 min [reps 6, indoor] (easy) + physio-a 20 min (after the ride)');
 });
+
+test('a change keeps the days Paolo arranged, with their times, until Claude writes one again', () => {
+  const base = {
+    placedDays: ['2026-12-14', '2026-12-15'],
+    events: [
+      { title: '🏃 Easy run', start: '2026-12-14T07:20:00', end: '2026-12-14T07:50:00' },
+      { title: '🏋️ Upper', start: '2026-12-14T17:00:00', end: '2026-12-14T18:00:00' },
+    ],
+  };
+  const { plan } = applyWeek(base, { days: [{ day: 'Tue', at: '07:00', do: [{ s: 'run-easy', min: 40, why: 'x' }] }] }, '2026-12-14');
+  assert.deepEqual(plan.placedDays, ['2026-12-14']);
+  assert.deepEqual(plan.events.map((e) => e.start), ['2026-12-14T07:20:00', '2026-12-14T17:00:00', '2026-12-15T07:00:00']);
+  assert.ok(!('placedDays' in applyWeek(null, { placedDays: ['2026-12-14'], days: [] }, '2026-12-14').plan));
+});

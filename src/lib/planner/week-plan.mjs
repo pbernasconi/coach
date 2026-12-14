@@ -3,6 +3,7 @@
 // 60 min, why) and Coach writes the rest: title, workoutType, bank workout, Lift template, start and end of every
 // session of the day's block. So Claude writes about 2,000 tokens, not 4,000, and can't overlap two sessions. Pure.
 
+import { placedDaysOf } from '../plan/day-blocks.mjs';
 import { addDays, sportOf } from '../plan/week.mjs';
 import { BANK, bankWorkout } from '../workouts/bank.mjs';
 import { ROUTINES } from './routines.mjs';
@@ -131,6 +132,8 @@ export function applyWeek(base, input, weekStart, { partial = false } = {}) {
     rest: [...kept(base?.rest, (r) => r?.day), ...new_.flatMap((d) => d.rest)].sort((a, b) => String(a.day).localeCompare(String(b.day))),
     events: [...kept(base?.events, (e) => e?.start), ...new_.flatMap((d) => d.events)].sort((a, b) => String(a.start).localeCompare(String(b.start))),
     review,
+    // A day Claude writes again is no longer the one Paolo arranged.
+    ...(placedDaysOf(base).length ? { placedDays: placedDaysOf(base).filter((d) => !sent.has(d)) } : {}),
   };
   return { plan, problems: partial ? [] : problems };
 }

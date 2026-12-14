@@ -14,6 +14,7 @@ const TYPE: Record<(typeof TEXT_ROLES)[number], string> = {
   subhead: 'text-subhead',
   footnote: 'text-footnote',
   caption: 'text-caption',
+  micro: 'text-micro',
 }
 
 /** Colour roles, tones, chart hues and type roles. */

@@ -8,6 +8,7 @@
 
 import { addDays, isHard, sportOf } from './week.mjs';
 import { blockWeek } from './consistency.mjs';
+import { placedDaysOf } from './day-blocks.mjs';
 import { instantOf } from './where.mjs';
 
 /** An all-day hold that makes the day a holiday or a family day (profile.mjs flags it for the planner too). */
@@ -219,12 +220,13 @@ function label(day) {
  * Checks a week's sessions against the rules. Every input but the sessions is optional: a rule that needs data the
  * caller doesn't have (the request, the profile) is skipped.
  * @param {Session[]} sessions
- * @param {{ weekStart: string, request?: any, context?: any, completed?: any[], today?: string | null, floor?: boolean }} opts
+ * @param {{ weekStart: string, request?: any, context?: any, completed?: any[], today?: string | null, floor?: boolean, placedDays?: string[] }} opts
  *   `completed`: the plan's completed[] (check-ins: sessions already done this week); `today`: the check-in's day;
- *   `floor`: the plan calls itself a floor week
+ *   `floor`: the plan calls itself a floor week; `placedDays`: days Paolo arranged himself, where the order and the
+ *   gaps (R1, R2) only warn, so the planner never "repairs" his choice
  * @returns {Issue[]}
  */
-export function checkRules(sessions, { weekStart, request = null, context = null, completed = [], today = null, floor = false }) {
+export function checkRules(sessions, { weekStart, request = null, context = null, completed = [], today = null, floor = false, placedDays = [] }) {
   /** @type {Issue[]} */
   const issues = [];
   const add = (/** @type {Issue['id']} */ id, /** @type {Issue['level']} */ level, /** @type {string | null} */ day, /** @type {string} */ message) =>
@@ -239,6 +241,7 @@ export function checkRules(sessions, { weekStart, request = null, context = null
 
   for (const day of days) {
     const list = byDay.get(day) ?? [];
+    const order = placedDays.includes(day) ? 'warn' : 'fail';
     // R1: one session or one block. Two timed sessions with more than 15 minutes between them are two sessions.
     const timed = list.filter((s) => BLOCK_SPORTS.has(s.sport) && s.start != null).sort((a, b) => Number(a.start) - Number(b.start));
     for (let i = 1; i < timed.length; i++) {
@@ -247,7 +250,7 @@ export function checkRules(sessions, { weekStart, request = null, context = null
       const prevEnd = prev.end ?? Number(prev.start) + prev.minutes;
       const gap = Number(cur.start) - prevEnd;
       if (gap > GAP_MIN) {
-        add('R1', 'fail', day, `${label(day)}: ${cur.title} starts ${Math.round(gap / 6) / 10} h after ${prev.title} ends. Stack them into one block or move one.`);
+        add('R1', order, day, `${label(day)}: ${cur.title} starts ${Math.round(gap / 6) / 10} h after ${prev.title} ends. Stack them into one block or move one.`);
       } else if (gap < 0) {
         add('R1', 'warn', day, `${label(day)}: ${cur.title} overlaps ${prev.title}.`);
       }
@@ -256,7 +259,7 @@ export function checkRules(sessions, { weekStart, request = null, context = null
     const lifts = list.filter((s) => s.sport === 'strength' && s.start != null);
     for (const run of list.filter((s) => s.sport === 'run' && s.start != null)) {
       const lift = lifts.find((l) => Number(l.start) <= Number(run.start));
-      if (lift) add('R2', 'fail', day, `${label(day)}: ${run.title} comes after ${lift.title}. Run first, then lift.`);
+      if (lift) add('R2', order, day, `${label(day)}: ${run.title} comes after ${lift.title}. Run first, then lift.`);
     }
     // R3: never a heavy lift on the day of a workout.
     const heavy = list.find(isHeavyLift);
@@ -468,6 +471,7 @@ export function checkProposal(plan, opts) {
     ...opts,
     completed: Array.isArray(plan?.completed) ? plan.completed : [],
     floor: /floor week/i.test(words),
+    placedDays: placedDaysOf(plan),
   });
   issues.push(...structuredIssues(plan));
   return {

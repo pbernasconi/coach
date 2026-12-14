@@ -1,6 +1,7 @@
 // The planner's prompt: week.md, with a part for the runs that need it (travel, a check-in, a change), bundled by
 // scripts/planner-prompt.mjs. The user message is the week to plan. Pure.
 
+import { placedDaysOf } from '../plan/day-blocks.mjs';
 import { PROMPT_VERSION, WEEK_SOURCES } from './prompt-sources.generated.mjs';
 import { weekText } from './week-plan.mjs';
 
@@ -40,6 +41,10 @@ export function userMessage({ request, brief, today = null, currentWeek = null, 
   ];
   if (revise) {
     parts.push(`<his_plan>\n${weekText(revise.plan, request.weekStart)}\n</his_plan>`, `<his_note>\n${revise.note}\n</his_note>`);
+    const placed = placedDaysOf(revise.plan);
+    if (placed.length) {
+      parts.push(`He set the times on these days himself: ${placed.join(', ')}. Sessions can be hours apart there. Leave these days out of \`days\`, so they stay as they are, unless his note is about them.`);
+    }
   }
   if (checkin) {
     parts.push(`<current_week>\n${currentWeek ?? 'No plan for this week yet.'}\n</current_week>`);
