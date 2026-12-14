@@ -1,13 +1,25 @@
-/** The line height of an event's text in px (the caption role), and the space above and below it. */
+/** The line height of an event's text in px (the caption role), and the space above it. */
 export const EVENT_LINE = 14
-const PAD = 1
+const PAD = 2.5
+/** The space under an event, so one that follows straight after does not touch it. */
+const GAP = 3
+/** The free strip at the right of a day, as in Notion Calendar, and the space between two columns. */
+const DAY_GUTTER = 12
+const LANE_GAP = 2
+/** One line of text: the least height of an event. */
+const MIN_HEIGHT = 10
+
+/** The height of an event's card, from its length on the grid in px. */
+export function eventHeight(length: number): number {
+  return Math.max(MIN_HEIGHT, length - GAP)
+}
 
 /**
  * How the text of an event fits its height: `line` is one line with the start time after the name, `stack` is the
  * name on as many lines as fit with the time under it. Both start at the top of the card.
  */
 export function eventTextLayout(height: number, hasTime = true): { kind: 'line' | 'stack'; titleLines: number; lineHeight: number } {
-  const lines = Math.floor((height - 2 * PAD) / EVENT_LINE)
+  const lines = Math.floor((height - PAD) / EVENT_LINE)
   if (lines < 2) return { kind: 'line', titleLines: 1, lineHeight: Math.max(1, Math.min(EVENT_LINE, height)) }
   return { kind: 'stack', titleLines: hasTime ? lines - 1 : lines, lineHeight: EVENT_LINE }
 }
@@ -45,7 +57,9 @@ export function eventLanes(spans: { from: number; to: number }[]): EventLane[] {
   return out
 }
 
-/** The left edge and width of a column in the day, with a small gap on both sides. */
+/** The left edge and width of a column: it starts on the day's line and leaves a free strip at the right. */
 export function eventLaneStyle({ lane, lanes }: EventLane): { left: string; width: string } {
-  return { left: `calc(${(lane / lanes) * 100}% + 3px)`, width: `calc(${100 / lanes}% - 6px)` }
+  const share = `(100% - ${DAY_GUTTER}px)`
+  const gap = lane < lanes - 1 ? LANE_GAP : 0
+  return { left: `calc(${share} * ${lane / lanes})`, width: `calc(${share} * ${1 / lanes} - ${gap}px)` }
 }

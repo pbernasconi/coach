@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { eventLanes, eventLaneStyle, eventTextLayout, TimeGridEvent } from '../src'
+import { eventHeight, eventLanes, eventLaneStyle, eventTextLayout, TimeGridEvent } from '../src'
 
 describe('eventTextLayout', () => {
   it('keeps a short event on one line, no taller than the card', () => {
@@ -10,8 +10,8 @@ describe('eventTextLayout', () => {
   })
   it('wraps the name over the lines that the time leaves', () => {
     expect(eventTextLayout(32).titleLines).toBe(1)
-    expect(eventTextLayout(44).titleLines).toBe(2)
-    expect(eventTextLayout(44, false).titleLines).toBe(3)
+    expect(eventTextLayout(45).titleLines).toBe(2)
+    expect(eventTextLayout(45, false).titleLines).toBe(3)
   })
 })
 
@@ -32,8 +32,16 @@ describe('eventLanes', () => {
     expect(lanes.map((l) => l.lane)).toEqual([0, 1, 1])
     expect(lanes.every((l) => l.lanes === 2)).toBe(true)
   })
-  it('gives each column its share of the day', () => {
-    expect(eventLaneStyle({ lane: 1, lanes: 2 })).toEqual({ left: 'calc(50% + 3px)', width: 'calc(50% - 6px)' })
+  it('gives each column its share of the day, with a free strip at the right', () => {
+    expect(eventLaneStyle({ lane: 0, lanes: 2 })).toEqual({ left: 'calc((100% - 12px) * 0)', width: 'calc((100% - 12px) * 0.5 - 2px)' })
+    expect(eventLaneStyle({ lane: 1, lanes: 2 })).toEqual({ left: 'calc((100% - 12px) * 0.5)', width: 'calc((100% - 12px) * 0.5 - 0px)' })
+  })
+})
+
+describe('eventHeight', () => {
+  it('ends a little before the next event, and never under one line', () => {
+    expect(eventHeight(48)).toBe(45)
+    expect(eventHeight(8)).toBe(10)
   })
 })
 

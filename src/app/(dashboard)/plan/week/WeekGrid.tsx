@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { TimeGridEvent, eventLanes, eventLaneStyle } from '@kobo/web';
+import { TimeGridEvent, eventHeight, eventLanes, eventLaneStyle } from '@kobo/web';
 import { cn } from '@/lib/utils';
 import type { DraftEvent } from '@/lib/plan/planner-week';
 import type { CalendarBlock, WeekWhere } from '@/lib/plan/planning-context';
 import { convert, instantOf } from '@/lib/plan/where.mjs';
 import { addDays } from '@/lib/plan/week.mjs';
-import { clock, dayNum, days, hm, minutesOf, sportStyle, timeOf, weekday } from './plannerUi';
+import { clock, clockRange, dayNum, days, hm, minutesOf, sportColors, sportStyle, timeOf, weekday } from './plannerUi';
 
 type DayType = 'free' | 'busy' | 'travel' | 'rest' | 'sick';
 const DAY_LABEL: Record<DayType, string> = { free: 'Free', busy: 'Busy', travel: 'Travel', rest: 'Rest', sick: 'Sick' };
@@ -26,8 +26,6 @@ const SPAN_ONE = [5, 23] as const;
 const SPAN_ALL = [0, 24] as const;
 const MIN_HOUR = 44;
 const SNAP = 15;
-/** The least height of an event in px: one line of text. */
-const MIN_EVENT = 10;
 /** The hour labels' column, one per time zone of the week. */
 const ZONE_COL = 48;
 /** Night where he is: 22:00 to 6:00 on that day's clock, shaded. */
@@ -38,7 +36,7 @@ type Drag = { index: number; x0: number; y0: number; dx: number; dy: number; mov
 type Spot = { date: string; from: number; to: number };
 
 /**
- * The draft week over Paolo's calendar: grey blocks are his events, coloured cards are Coach's sessions. Drag a
+ * The draft week over Paolo's calendar: green blocks are his events, coloured cards are Coach's sessions. Drag a
  * session to another time or day (onMove), click it for its details (onSelect).
  *
  * Time zones work as in Notion Calendar: the whole grid runs on one clock, and on a trip week a column of hours per
@@ -306,15 +304,14 @@ export default function WeekGrid({
                   const until = minutesOf(c.start!) + c.minutes;
                   return (
                     <TimeGridEvent key={i} name={c.title} title={`${clock(c.start)}${away} ${c.title}`}
-                      time={`${clock(c.start)}–${clock(timeOf(until % 1440))}${away}`} shortTime={`${clock(c.start)}${away}`}
-                      className="bg-muted text-muted-foreground"
-                      height={Math.max(MIN_EVENT, end - top - 2)} style={{ top: top + 1, ...eventLaneStyle(blockLanes[i]) }} />
+                      time={`${clockRange(c.start!, timeOf(until % 1440))}${away}`} shortTime={`${clock(c.start)}${away}`}
+                      height={eventHeight(end - top)} style={{ top, ...eventLaneStyle(blockLanes[i]) }} />
                   );
                 })}
                 {sessions.map(({ e, v }, i) => {
                   const dragging = drag?.index === e.index ? drag : null;
                   const top = y(minutesOf(v.time));
-                  const height = Math.max(MIN_EVENT, Math.min(((e.minutes ?? 30) / 60) * HOUR, bottom - top) - 2);
+                  const height = eventHeight(Math.min(((e.minutes ?? 30) / 60) * HOUR, bottom - top));
                   const away = multi && zoneOfDay(e.date) !== viewTz ? ` ${placeOf(e.date)?.short ?? ''}` : '';
                   return (
                     <TimeGridEvent
@@ -325,11 +322,11 @@ export default function WeekGrid({
                       shortTime={`${clock(e.start)}${away}`}
                       badge={e.hard && <span className="shrink-0 rounded bg-rose-600 px-1 text-[9px] font-bold leading-[14px] text-white">HARD</span>}
                       height={height}
+                      colors={sportColors(e)}
                       aria-label={`${e.title}, ${weekday(e.date)} ${clock(e.start)}${away}, ${hm(e.minutes)}. Drag to move.`}
                       style={{
-                        ...sportStyle(e),
                         ...eventLaneStyle(sessionLanes[i]),
-                        top: top + 1,
+                        top,
                         transform: dragging ? `translate(${dragging.dx}px, ${dragging.dy}px)` : undefined,
                         zIndex: dragging ? 30 : 10,
                       }}
