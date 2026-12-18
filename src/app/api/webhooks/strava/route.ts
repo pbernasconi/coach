@@ -9,7 +9,8 @@
  * A new activity is stored in full here (ingestActivity: detail, streams, weather, TSS, load, peaks), in a few
  * seconds, and only then does the "workout completed" notice go out, so the page it opens is complete. Then it
  * starts garmin.yml for the watch's own numbers, which arrive about a minute later, and writes the coach's review of a
- * planned run or ride (up to a minute of Claude).
+ * planned run or ride (up to a minute of Claude). A new or deleted activity also pushes its week to Google Calendar,
+ * so the planned event becomes the done one (or goes back to the plan) at once.
  */
 
 import { after } from 'next/server';
@@ -21,8 +22,9 @@ import { prefillWatchFeedback } from '@/lib/activity/watch-feedback.mjs';
 import { notifyStravaWorkouts } from '@/lib/notifications';
 import { dispatchWorkflow } from '@/lib/plan/proposals';
 import { generateReview } from '@/lib/activity/review';
-import { HOME_TZ } from '@/lib/calendar-sync/push.mjs';
-import { todayIn } from '@/lib/plan/week.mjs';
+import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
+import { addDays, mondayOf, todayIn } from '@/lib/plan/week.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -67,6 +69,7 @@ export async function POST(request: Request) {
       } else if (event.object_type === 'activity' && event.aspect_type === 'delete' && event.object_id) {
         await deleteStravaActivity(sql, event.object_id);
         clearCache('activities');
+        await pushCalendar(String(conn.user_id));
       } else if (event.object_type === 'activity' && event.object_id) {
         const create = event.aspect_type === 'create';
         if (!create && !(await stored(event.object_id))) await new Promise((r) => setTimeout(r, EDIT_WAIT_MS));
@@ -75,6 +78,8 @@ export async function POST(request: Request) {
         console.log(`Strava ${event.aspect_type} ${event.object_id}: ${r.skipped ?? r.parts.join(', ')} in ${r.ms} ms`);
         // A new activity that just ended: "Run completed!" with a link to it (src/lib/notifications).
         if (r.created && r.rowId) await notifyStravaWorkouts([{ id: r.rowId }]);
+        // The planned event on Google Calendar becomes the done workout (src/lib/calendar-sync/actuals.ts).
+        await pushCalendar(String(conn.user_id));
         // The watch's feel and RPE, when Garmin's record of the workout came first.
         if (r.created) await prefillWatchFeedback(sql).catch((e: unknown) => console.error('Watch feedback failed:', e instanceof Error ? e.name : e));
         // The watch's own numbers (training effect, running dynamics): garmin.yml fetches them from Garmin Connect
@@ -97,6 +102,22 @@ export async function POST(request: Request) {
   });
 
   return Response.json({ ok: true });
+}
+
+/**
+ * Pushes this week to Google Calendar (and last week on a Monday, for a Sunday workout synced late). An edit (a new
+ * name, say) pushes too: the event shows the activity's name. A failure never stops the rest of the webhook work.
+ */
+async function pushCalendar(userId: string) {
+  const today = todayIn(HOME_TZ);
+  const weeks = new Set([mondayOf(today), mondayOf(addDays(today, -1))]);
+  for (const week of weeks) {
+    try {
+      await pushWeek(sql, userId, week, withActuals(userId));
+    } catch (error) {
+      console.error('Calendar push after a Strava activity failed:', error instanceof Error ? error.message : error);
+    }
+  }
 }
 
 async function stored(stravaId: number) {
