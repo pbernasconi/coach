@@ -10,6 +10,7 @@ import { sql } from '@/db';
 import { isAuthorized } from '@/lib/lift-sync/auth.mjs';
 import { syncCalendars } from '@/lib/calendar-sync/sync.mjs';
 import { pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { followWorkoutInLift } from '@/lib/lift/edit-store';
 import { ownerId } from '@/lib/plan/queries';
 import { addDays, mondayOf, todayIn } from '@/lib/plan/week.mjs';
@@ -25,7 +26,7 @@ async function pushWeeks() {
   const monday = mondayOf(todayIn('America/Los_Angeles'));
   const out = [];
   for (const week of [monday, addDays(monday, 7)]) {
-    const r = await pushWeek(sql, userId, week);
+    const r = await pushWeek(sql, userId, week, withActuals(userId));
     for (const m of 'moved' in r ? r.moved : []) {
       if (m.from === m.to) continue;
       try {

@@ -8,6 +8,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toDay, toIso } from '@/lib/db-time.mjs';
 import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { followWorkoutInLift, removeFromLift } from '@/lib/lift/edit-store';
 import { importPlan } from '@/lib/plan/import.mjs';
 import { checkPlan } from '@/lib/plan/proposal.mjs';
@@ -314,7 +315,7 @@ export async function rejectProposal(userId: string, id: string) {
 /** Pushes plan weeks to Google Calendar (the plan apply job, after Lift added the planned sets to the descriptions). */
 export async function pushWeeks(userId: string, weeks: string[]) {
   const out = [];
-  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w))) });
+  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w), withActuals(userId))) });
   return out;
 }
 

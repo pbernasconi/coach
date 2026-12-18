@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { sql } from '@/db';
 import { pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { mondayOf } from '@/lib/plan/week.mjs';
 import { loadUnifiedWorkout } from '@/lib/workout/unified';
 
@@ -25,7 +26,7 @@ export function pushPlanWeeks(userId: string, dates: string[]) {
   after(async () => {
     for (const week of new Set(dates.map((d) => mondayOf(d)))) {
       try {
-        await pushWeek(sql, userId, week);
+        await pushWeek(sql, userId, week, withActuals(userId));
       } catch (error) {
         console.error('Calendar push failed:', error instanceof Error ? error.message : 'unknown error');
       }

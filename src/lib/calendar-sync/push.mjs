@@ -7,12 +7,16 @@
 // first (adoptMove). Each event records the time Coach last wrote (coachTime), so a push can tell a move on the
 // calendar from a change in Coach. The calendar sync (/api/cron/calendar) runs the push every hour, so a
 // move reaches Coach, Zwift and the watch soon after.
+// A done workout's event shows what was done instead (doneEventFor): the activity's name, real time and numbers,
+// green. The planned event becomes the done one (same event id), so the day never shows both. The callers pass the
+// done workouts as `actuals` (src/lib/calendar-sync/actuals.ts); a calendar move of a done event is not copied back.
 
 import { refreshAccessToken } from './sync.mjs';
 import { minutesOf } from '../plan/end-time.mjs';
 
 export const HOME_TZ = 'America/Los_Angeles';
 const COLOR_ID = '3'; // Grape (purple)
+const DONE_COLOR_ID = '10'; // Basil (green)
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 // Always the live app, even from a local run: the link lands on the real calendar.
 export const COACH_URL = 'https://coach.paolobernasconi.com';
@@ -57,6 +61,40 @@ export function eventFor(w, weekStart = mondayOf(day(w.scheduled_date))) {
     body.start = { date };
     body.end = { date: addDays(date, 1) };
     body.transparency = 'transparent';
+  }
+  body.extendedProperties.private.coachTime = timeKey(wallOf(body));
+  return body;
+}
+
+/**
+ * What was done for a workout: the matched activity (or Lift session) as it happened.
+ * @typedef {{ title: string, date?: string | null, time?: string | null, timeZone?: string | null, minutes?: number | null,
+ *   lines?: string[], url?: string | null }} Actual
+ */
+
+/**
+ * The Google Calendar event body for a done workout: the actual activity in place of the plan, green, at the time it
+ * was done (the planned time when the actual has none). Pure; tested.
+ * @param {any} w  the workout row
+ * @param {Actual} actual
+ */
+export function doneEventFor(w, actual, weekStart = mondayOf(day(w.scheduled_date))) {
+  const planned = eventFor(w, weekStart);
+  const url = actual.url ?? planned.source.url;
+  const body = {
+    ...planned,
+    summary: `✅ ${actual.title}`,
+    description: [...(actual.lines ?? []), `Planned: ${w.title}`, `Open in Coach: ${url}`].filter(Boolean).join('\n\n'),
+    source: { title: 'Coach', url },
+    colorId: DONE_COLOR_ID,
+    extendedProperties: { private: { ...planned.extendedProperties.private, coachDone: 'true' } },
+  };
+  if (actual.time && actual.date) {
+    const tz = actual.timeZone || HOME_TZ;
+    const end = addMinutes(actual.date, actual.time, Math.max(1, actual.minutes ?? 60));
+    body.start = { dateTime: `${actual.date}T${actual.time}:00`, timeZone: tz };
+    body.end = { dateTime: `${end.date}T${end.time}:00`, timeZone: tz };
+    body.transparency = 'opaque';
   }
   body.extendedProperties.private.coachTime = timeKey(wallOf(body));
   return body;
@@ -176,8 +214,14 @@ const onCalendarAtAll = (w) => w.status !== 'skipped' && w.activity_type !== 're
  *
  * Returns counts and the workouts moved on the calendar ({ id, from, to }), or { skipped } when there is no
  * calendar connection or Google credentials.
+ *
+ * @param {any} sql
+ * @param {string} userId
+ * @param {string} weekStart
+ * @param {{ env?: Record<string, string | undefined>, dryRun?: boolean, log?: (message: string) => void,
+ *   actuals?: ((weekStart: string) => Promise<Map<string, Actual>>) | null }} [options]
  */
-export async function pushWeek(sql, userId, weekStart, { env = process.env, dryRun = false, log = () => {} } = {}) {
+export async function pushWeek(sql, userId, weekStart, { env = process.env, dryRun = false, log = () => {}, actuals = null } = {}) {
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return { skipped: 'no Google credentials' };
   const [conn] = await sql`
     SELECT id, google_email, refresh_token FROM calendar_connections
@@ -204,6 +248,13 @@ export async function pushWeek(sql, userId, weekStart, { env = process.env, dryR
     FROM training_plan_activities a JOIN training_plans p ON p.id = a.plan_id
     WHERE p.user_id = ${userId} AND p.week_start_date = ${weekStart}`;
   const wanted = new Map(workouts.filter(onCalendarAtAll).map((w) => [String(w.id), w]));
+  /** @type {Map<string, Actual>} The week's done workouts, by workout id. */
+  const done = actuals ? await actuals(weekStart) : new Map();
+  /** The event a workout should have: the done one once it is done, else the plan. */
+  const bodyFor = (w, week) => {
+    const actual = done.get(String(w.id));
+    return actual ? doneEventFor(w, actual, week) : eventFor(w, week);
+  };
 
   // No time window: an event moved on the calendar to another week still carries this week's tag.
   const existing = await list(`coachPlanDate=${weekStart}`);
@@ -250,14 +301,15 @@ export async function pushWeek(sql, userId, weekStart, { env = process.env, dryR
     step(`update ${w0.title}`, async () => {
       let w = w0;
       let week = week0;
-      if (calendarWins(e, w, week)) {
+      // A done event shows when it was done: its time is not a move of the plan.
+      if (!done.has(String(w.id)) && calendarWins(e, w, week)) {
         const f = movedFields(wallOf(e));
         log(`moved on the calendar: ${w.title} ${day(w.scheduled_date)} ${w.start_time ?? ''} → ${f.scheduled_date} ${f.start_time ?? ''}`);
         moved.push({ id: String(w.id), from: day(w.scheduled_date), to: f.scheduled_date });
         if (!dryRun) ({ week, ...w } = await adoptMove(sql, userId, w, f));
         else week = mondayOf(f.scheduled_date);
       }
-      const body = eventFor(w, week);
+      const body = bodyFor(w, week);
       if (unchanged(e, body)) {
         counts.unchanged++;
         return;
@@ -299,10 +351,10 @@ export async function pushWeek(sql, userId, weekStart, { env = process.env, dryR
       }
       log(`create ${w.title}`);
       if (!dryRun) {
-        const body = { ...eventFor(w, weekStart), id: eventIdFor(id) };
+        const body = { ...bodyFor(w, weekStart), id: eventIdFor(id) };
         const r = await google(API, { method: 'POST', body: JSON.stringify(body) }, [409]);
         // 409: the id is taken: a push at the same time made it, or Coach deleted it before (Undo). Rewrite it.
-        if (r?.status === 409) await google(eventUrl(body.id), { method: 'PUT', body: JSON.stringify({ ...eventFor(w, weekStart), status: 'confirmed' }) });
+        if (r?.status === 409) await google(eventUrl(body.id), { method: 'PUT', body: JSON.stringify({ ...bodyFor(w, weekStart), status: 'confirmed' }) });
       }
       counts.created++;
     });
