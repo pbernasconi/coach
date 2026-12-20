@@ -1,11 +1,11 @@
 // @ts-check
 // What a planner call costs, and the monthly cap that keeps it cheap (Paolo, 2026-10-25: $100 a month of API
-// credit). Prices per million tokens (claude-api skill, 2026-10). Pure.
+// credit). Prices per million tokens (claude-api skill, 2026-12). Pure.
 
-/** @type {Record<string, { input: number, output: number, cacheRead: number, cacheWrite: number }>} */
+/** cacheWrite: the 5-minute cache. The 1-hour cache costs 2 × the input price. @type {Record<string, { input: number, output: number, cacheRead: number, cacheWrite: number }>} */
 export const PRICES = {
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
 
@@ -17,14 +17,16 @@ export const PLANNER_MONTHLY_CAP_USD = 25;
 
 /**
  * @param {{ input_tokens?: number | null, output_tokens?: number | null, cache_read_input_tokens?: number | null,
- *   cache_creation_input_tokens?: number | null, server_tool_use?: { web_search_requests?: number | null } | null }} usage
+ *   cache_creation_input_tokens?: number | null, cache_creation?: { ephemeral_1h_input_tokens?: number | null } | null, server_tool_use?: { web_search_requests?: number | null } | null }} usage
  * @param {string} model
  */
 export function costOf(usage, model) {
   const p = PRICES[model] ?? PRICES['claude-opus-5-5'];
   const m = (/** @type {number | null | undefined} */ n, /** @type {number} */ price) => ((n ?? 0) / 1e6) * price;
+  const written = usage.cache_creation_input_tokens ?? 0;
+  const hour = Math.min(usage.cache_creation?.ephemeral_1h_input_tokens ?? 0, written);
   return m(usage.input_tokens, p.input) + m(usage.output_tokens, p.output) +
-    m(usage.cache_read_input_tokens, p.cacheRead) + m(usage.cache_creation_input_tokens, p.cacheWrite) +
+    m(usage.cache_read_input_tokens, p.cacheRead) + m(written - hour, p.cacheWrite) + m(hour, 2 * p.input) +
     (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_USD;
 }
 

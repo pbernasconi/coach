@@ -72,6 +72,22 @@ import Testing
         #expect(clock.sleepCount == 0)
     }
 
+    @Test func aLinkWeekOpensThatWeek() async {
+        let data = FakeAppData([.success(Self.week())])
+        let vm = WeekPlannerViewModel(
+            data: data,
+            clock: clock,
+            now: SessionBuilder.now,
+            calendar: SessionBuilder.calendar,
+            week: "2026-03-16"
+        )
+
+        await vm.run()
+
+        #expect(data.fetched.count == 1)
+        #expect(data.fetched.first?.contains("week=2026-03-16") == true)
+    }
+
     @Test func runPollsWhileCoachDrafts() async {
         let data = FakeAppData([.success(Self.week("drafting")), .success(Self.week())])
         let vm = WeekPlannerViewModel(

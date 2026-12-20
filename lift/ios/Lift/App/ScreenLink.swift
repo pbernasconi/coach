@@ -1,9 +1,16 @@
 import Foundation
 
-/// Where a screen link opens: its tab, and the route over the tab's root (nil: the root alone).
+/// Where a screen link opens: its tab, and the route over the tab's root (nil: the root alone). `planner` opens the
+/// planning screen over the Week tab: on that week, or the coach's default week when its week is nil.
 nonisolated struct ScreenDestination: Equatable, Sendable {
     var tab: AppTab
     var route: AppRoute?
+    var planner: PlannerLink? = nil
+}
+
+/// The planning screen a link asked for: `week` is a Monday's `YYYY-MM-DD`, nil for the coach's default week.
+nonisolated struct PlannerLink: Equatable, Sendable {
+    var week: String?
 }
 
 /// Opens a screen link's destination. `TabSwitcher` is the live one; tests record what was opened.
@@ -23,6 +30,7 @@ extension AppLink {
         case .week: ScreenDestination(tab: .week, route: nil)
         case .plan(let id): ScreenDestination(tab: .week, route: .plannedWorkout(id))
         case .coach: ScreenDestination(tab: .coach, route: nil)
+        case .planner(let week): ScreenDestination(tab: .week, route: nil, planner: PlannerLink(week: week))
         case .importNote, .templates, .syncCode: nil
         }
     }

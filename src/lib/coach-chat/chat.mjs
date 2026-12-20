@@ -13,7 +13,7 @@ export { PROPOSE_TOOL };
 
 /**
  * The chat runs on Sonnet 5.5 (Paolo, 2026-10-27): it starts answering in about half the time of Opus 5.5 at half the
- * price per token. The planner stays on Opus (src/lib/planner/loop.mjs). lift/COACH-CHAT.md, "Speed".
+ * price per token. So does the planner since 2026-12-13 (src/lib/planner/loop.mjs). lift/COACH-CHAT.md, "Speed".
  */
 export const MODEL = 'claude-sonnet-5-5';
 /**

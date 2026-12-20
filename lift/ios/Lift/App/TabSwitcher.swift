@@ -25,6 +25,9 @@ final class TabSwitcher: TabSwitching {
     /// it changes or when the stack first appears, so a link that comes before the tab exists still opens its screen.
     private(set) var routeRequests: [AppTab: TabRouteRequest] = [:]
     private var routeSerial = 0
+    /// The planning screen a link or a notice asked for (`lift://planner`). The Week screen opens it once per request,
+    /// when it changes or when the screen first appears.
+    private(set) var plannerRequest: PlannerOpenRequest?
     /// Each tab's pushed screens as its stack last reported them (`stackChanged`), so the workout bar can go back to the
     /// tab that has the workout open. Nothing draws from it.
     @ObservationIgnored private var stacks: [AppTab: [AppRoute]] = [:]
@@ -48,6 +51,9 @@ final class TabSwitcher: TabSwitching {
     /// root alone when it has none), whatever was pushed before.
     func open(_ destination: ScreenDestination) {
         request(destination.route.map { [$0] } ?? [], on: destination.tab)
+        if let planner = destination.planner {
+            plannerRequest = PlannerOpenRequest(serial: routeSerial, week: planner.week)
+        }
     }
 
     /// A tab's stack now shows `path` over its root.
@@ -90,6 +96,12 @@ final class TabSwitcher: TabSwitching {
         if tab == selected { rootRequests[tab, default: 0] += 1 }
         selected = tab
     }
+}
+
+/// The planning screen a link asked for. `serial` tells two requests apart; `week` is nil for the coach's default.
+nonisolated struct PlannerOpenRequest: Equatable, Sendable {
+    var serial: Int
+    var week: String?
 }
 
 /// The screens a link asked a tab to show over its root. `serial` tells two requests for the same route apart.

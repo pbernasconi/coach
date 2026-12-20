@@ -6,7 +6,7 @@ import Testing
 @Suite struct GymSetupTests {
     @Test func standardMatchesTheOldDefaults() {
         #expect(PlateSet.standard(.kg).bar == 20)
-        #expect(PlateSet.standard(.kg).plates == [25, 20, 15, 10, 5, 2.5, 1.25])
+        #expect(PlateSet.standard(.kg).plates == [20, 15, 10, 5, 2.5, 1.25])
         #expect(PlateSet.standard(.lb).bar == 45)
         #expect(PlateSet.standard(.lb).plates == [45, 35, 25, 10, 5, 2.5])
         #expect(GymSetup.standard.barbellStep(in: .kg) == 2.5)

@@ -12,7 +12,7 @@ import { LIFT_MARKER, pickTemplate } from './lift-plan.mjs';
 import { sportOf } from './week.mjs';
 import { bankWorkout, impliedSteps } from '../workouts/bank.mjs';
 import { totals, validate } from '../workouts/steps.mjs';
-import { stackDays } from './day-blocks.mjs';
+import { placedDaysOf, stackDays } from './day-blocks.mjs';
 import { toDay } from '../db-time.mjs';
 
 function minutesBetween(start, end) {
@@ -45,7 +45,8 @@ export function stepsOf(e, duration) {
 export function rowsFromPlan(plan) {
   const weekStart = plan.weekStart;
   // One session a day, or one stacked block (Paolo's rule): a lift hours after a run moves to straight after it.
-  const { events } = stackDays(plan.events ?? []);
+  // The days Paolo arranged himself keep his times.
+  const { events } = stackDays(plan.events ?? [], placedDaysOf(plan));
   const rows = events.map((e, i) => {
     const duration = e.end ? minutesBetween(e.start, e.end) : null;
     const steps = stepsOf(e, duration);

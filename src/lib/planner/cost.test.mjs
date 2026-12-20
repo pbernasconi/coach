@@ -5,7 +5,9 @@ import { addUsage, costOf, NO_USAGE, PLANNER_MONTHLY_CAP_USD } from './cost.mjs'
 test('prices a call by model', () => {
   const u = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 1e6, cache_creation_input_tokens: 1e6 };
   assert.equal(costOf(u, 'claude-opus-5-5'), 4 + 20 + 0.2 + 5);
-  assert.equal(costOf(u, 'claude-sonnet-5-5'), 2 + 10 + 0.2 + 2.5);
+  assert.equal(costOf(u, 'claude-sonnet-5-5'), 2 + 10 + 0.1 + 2.5);
+  // The 1-hour cache costs twice the input price to write.
+  assert.equal(costOf({ cache_creation_input_tokens: 1e6, cache_creation: { ephemeral_1h_input_tokens: 1e6 } }, 'claude-sonnet-5-5'), 4);
   assert.equal(costOf(u, 'unknown-model'), costOf(u, 'claude-opus-5-5'));
   assert.equal(costOf({}, 'claude-opus-5-5'), 0);
 });

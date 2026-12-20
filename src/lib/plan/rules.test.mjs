@@ -315,3 +315,11 @@ test('R11: sessions on the clock of where he is, never on a flight or just off o
   // 04:30 in New York is outside normal hours.
   assert.equal(issues([{ title: '🏃 Run', start: '2026-11-12T04:30:00', end: '2026-11-12T05:00:00', timeZone: 'America/New_York', workoutType: 'run-easy' }])[0].level, 'warn');
 });
+
+test('R1 and R2 only warn on a day Paolo arranged himself', () => {
+  const p = good();
+  p.events[1] = easyRun('2026-11-03', '17:00', '17:20');
+  const opts = { weekStart: W, request: { kind: 'weekly', hours: 10, gym: 2, daysOff: ['2026-11-06'] } };
+  assert.deepEqual(ids(checkProposal(p, opts).issues), ['R1:fail', 'R2:fail']);
+  assert.deepEqual(ids(checkProposal({ ...p, placedDays: ['2026-11-03'] }, opts).issues), ['R1:warn', 'R2:warn']);
+});

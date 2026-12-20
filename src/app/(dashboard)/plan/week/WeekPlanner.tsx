@@ -1,18 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, buttonVariants, cn } from '@kobo/web';
 import CoachMark from '@/components/brand/CoachMark';
-import type { PlannerWeek } from '@/lib/plan/planner-week';
+import type { DraftSoFar, PlannerWeek } from '@/lib/plan/planner-week';
 import { STEPS, firstStep, suggestAway, upcomingWeeks } from '@/lib/plan/planner-steps.mjs';
 import PlanWeekMenu from '@/components/plan/PlanWeekMenu';
 import { acceptDraftAction, draftWeekAction, editDraftAction, plannerWeekAction, reviseDraftAction, undoDraftAction } from './actions';
 import WeekGrid from './WeekGrid';
-import { CoachPanel, Composer, SessionPanel, type Answers } from './PlannerPanels';
+import { CoachPanel, Composer, LiveDraft, SessionPanel, type Answers } from './PlannerPanels';
 import StepLastWeek from './StepLastWeek';
 import StepYourWeek from './StepYourWeek';
 import StepShape from './StepShape';
@@ -28,8 +28,11 @@ function shortError(error: string | null | undefined): string {
   return error.length > 200 ? `${error.slice(0, 200)}…` : error;
 }
 
-/** While Coach drafts, the sessions it has written so far come in this often. */
-const POLL_MS = 3_000;
+/** While Coach drafts (about 15 s), the words and sessions it has written so far come in this often. */
+const POLL_MS = 700;
+/** After this long something is wrong: look less often. */
+const SLOW_AFTER_MS = 60_000;
+const SLOW_POLL_MS = 5_000;
 
 function answersFrom(data: PlannerWeek): Answers {
   const r = data.proposal?.request;
@@ -70,34 +73,48 @@ export default function WeekPlanner({ initial }: { initial: PlannerWeek }) {
   const ready = p?.status === 'proposed';
   const onPlan = !ready && !drafting && data.planned.length > 0;
 
-  const refresh = async () => {
-    const next = await plannerWeekAction(data.weekStart);
-    if (next) setData(next);
-    return next;
-  };
+  // Counts the changes: the answer to an older one never covers a newer one (two quick drags).
+  const changes = useRef(0);
 
-  // While Coach drafts, look again every few seconds until the draft is ready or failed: the sessions written so far
-  // fill the calendar. A run the server lost is marked failed after 6 minutes (proposals.ts sweep), so this never
-  // spins for good; it slows down after 4 minutes.
+  // While Coach drafts, read the draft so far from its own small route and put it on the screen. When the draft is ready
+  // or failed, load the whole screen once. The whole screen also marks a run the server lost as failed (proposals.ts
+  // sweep), so a slow draft loads it each time.
+  const draftId = drafting ? p?.id : undefined;
   useEffect(() => {
-    if (!drafting) return;
+    if (!draftId) return;
     const started = Date.now();
-    let last = 0;
-    const t = setInterval(async () => {
-      if (Date.now() - started > 4 * 60_000 && Date.now() - last < 10_000) return;
-      last = Date.now();
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      const slow = Date.now() - started > SLOW_AFTER_MS;
       try {
-        const next = await plannerWeekAction(data.weekStart);
-        if (!next) return;
-        setData(next);
-        if (next.proposal?.status === 'proposed') toast.success(next.change ? `Draft ${next.proposal.version} is ready.` : 'Your draft is ready.');
-        if (next.proposal?.status === 'failed') toast.error(shortError(next.proposal.error));
+        const res = slow ? null : await fetch(`/api/plan/draft?id=${draftId}`, { cache: 'no-store' });
+        const now: DraftSoFar | null = res?.ok ? await res.json() : null;
+        if (stop) return;
+        if (now && (now.status === 'requested' || now.status === 'running')) {
+          setData((d) => (d.proposal?.id === now.id
+            ? { ...d, events: now.events, proposal: { ...d.proposal, status: now.status, live: now.live, review: now.review } }
+            : d));
+        } else {
+          const next = await plannerWeekAction(data.weekStart);
+          if (stop) return;
+          if (next) {
+            setData(next);
+            if (next.proposal?.status === 'proposed') toast.success(next.change ? `Draft ${next.proposal.version} is ready.` : 'Your draft is ready.');
+            if (next.proposal?.status === 'failed') toast.error(shortError(next.proposal.error));
+          }
+        }
       } catch {
-        // The next tick tries again.
+        // The next look tries again.
       }
-    }, POLL_MS);
-    return () => clearInterval(t);
-  }, [drafting, data.weekStart]);
+      if (!stop) timer = setTimeout(look, slow ? SLOW_POLL_MS : POLL_MS);
+    };
+    timer = setTimeout(look, POLL_MS);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [draftId, data.weekStart]);
 
   // Escape closes an open session.
   useEffect(() => {
@@ -110,13 +127,16 @@ export default function WeekPlanner({ initial }: { initial: PlannerWeek }) {
 
   const run = (label: string, fn: () => Promise<{ ok: true } | { error: string }>, after?: () => void) =>
     start(async () => {
+      const n = ++changes.current;
       const r = await fn();
       if ('error' in r) toast.error(r.error);
       else {
         after?.();
         if (label) toast.success(label);
       }
-      await refresh();
+      if (n !== changes.current) return;
+      const next = await plannerWeekAction(data.weekStart);
+      if (next && n === changes.current) setData(next);
     });
 
   const draft = () => run(ready ? 'Coach is redrawing the week.' : 'Coach is drafting your week.', () => draftWeekAction(data.weekStart, { ...answers }), () => setStep('draft'));
@@ -217,7 +237,7 @@ export default function WeekPlanner({ initial }: { initial: PlannerWeek }) {
         <span className="text-sm text-muted-foreground">
           Step {at + 1} of 5
           {step === 'draft' && ready ? ` · ${hm(total)} · click a session to change it, or drag it` : ''}
-          {step === 'shape' ? ' · Coach drafts in a minute or two' : ''}
+          {step === 'shape' ? ' · Coach drafts in about 15 seconds' : ''}
         </span>
         <div className="flex items-center gap-3">
           {at > 0 && <Button variant="secondary" onClick={() => go(STEPS[at - 1])}>Back</Button>}
@@ -258,7 +278,9 @@ function DraftStep({
   const warns = p?.checks?.warns ?? 0;
   // Coach is drafting and has written some sessions: they show on the calendar as they come.
   const writing = drafting && data.events.length > 0;
-  const toCome = writing ? daysToCome(data.weekStart, data.events) : null;
+  // A change starts from the whole week, so there the days don't fill in one by one.
+  const changing = drafting && Boolean(p?.request.revise);
+  const toCome = writing && !changing ? daysToCome(data.weekStart, data.events) : null;
   const pills = ready
     ? [
         { ok: total >= 480 && total <= 600, text: `${hm(total)}${total >= 480 && total <= 600 ? ' in 8–10 h' : ''}` },
@@ -271,11 +293,11 @@ function DraftStep({
     <div className="flex min-h-0 flex-1">
       <main className="relative flex min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-3 px-6 pt-5 pb-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{ready ? `Coach's draft · ${hm(total)}` : drafting ? 'Coach is drafting' : 'No draft yet'}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{ready ? `Coach's draft · ${hm(total)}` : changing ? 'Coach is changing the week' : drafting ? 'Coach is drafting' : 'No draft yet'}</h1>
           {writing && (
             <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
               <Loader2 aria-hidden className="size-4 animate-spin" />
-              {data.events.length} session{data.events.length === 1 ? '' : 's'} so far · {hm(total)}
+              {data.events.length} session{data.events.length === 1 ? '' : 's'}{changing ? '' : ' so far'} · {hm(total)}
               {toCome && <> · writing {toCome} next</>}
             </span>
           )}
@@ -300,7 +322,7 @@ function DraftStep({
                 <>
                   <Loader2 aria-hidden className="size-6 animate-spin text-brand-ink" />
                   <span className="font-semibold">Coach is drafting {weekLabel(data.weekStart)}</span>
-                  <span className="text-sm text-muted-foreground">The sessions show up here as Coach writes them.</span>
+                  <span className="text-sm text-muted-foreground">What Coach sees in your week comes first, on the right. Then the sessions land here.</span>
                 </>
               ) : (
                 <>
@@ -319,6 +341,8 @@ function DraftStep({
             <SessionPanel key={event.index} data={data} event={event} busy={pending} onClose={() => setSelected(null)}
               onMove={(date, time) => move(event.index, date, time)} onLength={(m) => onLength(event.index, m)}
               onRemove={() => onRemove(event.index)} onAsk={ask} />
+          ) : drafting ? (
+            <LiveDraft data={data} />
           ) : (
             <CoachPanel data={data} busy={pending} onAsk={ask} onUndo={onUndo} />
           )}

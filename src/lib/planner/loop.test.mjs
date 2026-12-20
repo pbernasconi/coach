@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import { isBadToolJson, MAX_BAD_JSON, MAX_SUBMITS, planWithClaude } from './loop.mjs';
 
 const usage = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 10000, cache_creation_input_tokens: 0 };
-const submit = (plan, id = 't1') => ({ type: 'tool_use', id, name: 'submit_plan', input: { plan, summary: 'sum' } });
+const MON = '2026-12-14';
+/** A week whose Monday run is `min` long: the tests tell the drafts apart by it. */
+const week = (min) => ({ days: [{ day: 'Mon', at: '07:00', do: [{ s: 'run-easy', min, why: 'w' }] }], headline: 'h' });
+const lengthOf = (plan) => (plan ? (Date.parse(plan.events[0].end) - Date.parse(plan.events[0].start)) / 60_000 : null);
+const submit = (input, id = 't1') => ({ type: 'tool_use', id, name: 'submit_week', input });
+/** planWithClaude for the tests' week. */
+const plan_ = (p) => planWithClaude({ system: 'S', user: 'U', weekStart: MON, ...p });
 const reply = (content, stop_reason = 'tool_use') => ({ content, stop_reason, usage, model: 'claude-opus-5-5' });
 
 /** A fake client that answers each request with the next scripted message and records the requests. */
@@ -18,26 +24,25 @@ function fake(replies) {
 const okCheck = () => ({ ok: true });
 
 test('saves a plan that passes on the first submit', async () => {
-  const client = fake([reply([submit({ v: 1 })])]);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const client = fake([reply([submit(week(10))])]);
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'saved');
-  assert.deepEqual(r.plan, { v: 1 });
-  assert.equal(r.summary, 'sum');
+  assert.equal(lengthOf(r.plan), 10);
   assert.deepEqual(r.firstDraftProblems, []);
   assert.equal(r.turns, 1);
   const p = client.calls[0];
-  assert.equal(p.system[0].cache_control.ttl, '1h');
+  assert.equal(p.system, 'S');
   assert.deepEqual(p.tool_choice, { type: 'auto' });
-  assert.deepEqual(p.thinking, { type: 'adaptive' });
+  assert.deepEqual(p.thinking, { type: 'adaptive', display: 'summarized' });
   assert.ok(r.usage.usd > 0);
 });
 
 test('sends the problems back and saves the repaired plan', async () => {
-  const client = fake([reply([submit({ v: 1 }, 'a')]), reply([submit({ v: 2 }, 'b')])]);
-  const check = (plan) => (plan.v === 2 ? { ok: true } : { ok: false, problems: ['R1: two lifts'], saveable: true });
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check });
+  const client = fake([reply([submit(week(10), 'a')]), reply([submit(week(20), 'b')])]);
+  const check = (plan) => (lengthOf(plan) === 20 ? { ok: true } : { ok: false, problems: ['R1: two lifts'], saveable: true });
+  const r = await plan_({ client, check });
   assert.equal(r.stop, 'saved');
-  assert.deepEqual(r.plan, { v: 2 });
+  assert.equal(lengthOf(r.plan), 20);
   assert.deepEqual(r.firstDraftProblems, ['R1: two lifts']);
   const last = client.calls[1].messages.at(-1);
   assert.equal(last.role, 'user');
@@ -47,18 +52,19 @@ test('sends the problems back and saves the repaired plan', async () => {
 });
 
 test('keeps the saveable draft with the fewest problems when the repairs run out', async () => {
-  const drafts = [{ v: 1, n: 2 }, { v: 2, n: 1 }, { v: 3, n: 3 }];
+  const drafts = [week(10), week(20), week(30)];
+  const problems = { 10: 2, 20: 1, 30: 3 };
   const client = fake(drafts.map((d, i) => reply([submit(d, `t${i}`)])));
-  const check = (plan) => ({ ok: false, problems: Array(plan.n).fill('x'), saveable: true });
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check });
+  const check = (plan) => ({ ok: false, problems: Array(problems[lengthOf(plan)]).fill('x'), saveable: true });
+  const r = await plan_({ client, check });
   assert.equal(r.stop, 'repairs_used');
   assert.equal(r.submits, MAX_SUBMITS);
-  assert.deepEqual(r.plan, { v: 2, n: 1 });
+  assert.equal(lengthOf(r.plan), 20);
 });
 
 test('never returns a plan that fails the format', async () => {
-  const client = fake([0, 1, 2].map((i) => reply([submit({ v: i }, `t${i}`)])));
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: () => ({ ok: false, problems: ['bad'], saveable: false }) });
+  const client = fake([0, 1, 2].map((i) => reply([submit(week(30), `t${i}`)])));
+  const r = await plan_({ client, check: () => ({ ok: false, problems: ['bad'], saveable: false }) });
   assert.equal(r.stop, 'repairs_used');
   assert.equal(r.plan, null);
 });
@@ -66,21 +72,21 @@ test('never returns a plan that fails the format', async () => {
 test('nudges once when Claude answers in text, then gives up', async () => {
   const text = reply([{ type: 'text', text: 'Here is the plan...' }], 'end_turn');
   const client = fake([text, { ...text }]);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'no_submit');
   assert.equal(client.calls.length, 2);
-  assert.match(client.calls[1].messages.at(-1).content, /submit_plan/);
+  assert.match(client.calls[1].messages.at(-1).content, /submit_week/);
 });
 
 test('a nudge that works saves the plan', async () => {
-  const client = fake([reply([{ type: 'text', text: 'hm' }], 'end_turn'), reply([submit({ v: 1 })])]);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const client = fake([reply([{ type: 'text', text: 'hm' }], 'end_turn'), reply([submit(week(10))])]);
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'saved');
 });
 
 test('stops on a refusal or max_tokens', async () => {
   for (const stop of ['refusal', 'max_tokens']) {
-    const r = await planWithClaude({ client: fake([reply([], stop)]), system: 'S', user: 'U', check: okCheck });
+    const r = await plan_({ client: fake([reply([], stop)]), check: okCheck });
     assert.equal(r.stop, stop);
     assert.equal(r.plan, null);
   }
@@ -88,47 +94,63 @@ test('stops on a refusal or max_tokens', async () => {
 
 test('starts no request after the deadline', async () => {
   let t = 0;
-  const client = fake([reply([submit({ v: 1 }, 'a')]), reply([submit({ v: 2 }, 'b')])]);
+  const client = fake([reply([submit(week(10), 'a')]), reply([submit(week(20), 'b')])]);
   const check = () => { t = 100; return { ok: false, problems: ['x'], saveable: true }; };
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check, deadline: 50, now: () => t });
+  const r = await plan_({ client, check, deadline: 50, now: () => t });
   assert.equal(r.stop, 'deadline');
   assert.equal(client.calls.length, 1);
-  assert.deepEqual(r.plan, { v: 1 });
+  assert.equal(lengthOf(r.plan), 10);
 });
 
-test('a malformed submit gets an error result and does not count', async () => {
-  const bad = { type: 'tool_use', id: 'x', name: 'submit_plan', input: { summary: 'no plan' } };
-  const client = fake([reply([bad]), reply([submit({ v: 1 })])]);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+test('a week with a session Coach does not know goes back with the names', async () => {
+  const bad = { days: [{ day: 'Mon', at: '07:00', do: [{ s: 'crossfit', min: 30, why: 'w' }] }] };
+  const client = fake([reply([submit(bad)]), reply([submit(week(10))])]);
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'saved');
-  assert.equal(r.submits, 1);
-  assert.match(client.calls[1].messages.at(-1).content[0].content, /needs/);
+  assert.match(client.calls[1].messages.at(-1).content[0].content, /"crossfit" is not a session/);
 });
 
-test('hands on the sessions written so far while the plan streams in', async () => {
+test('a fix keeps the days it does not send, and a change keeps the days of the plan it starts from', async () => {
+  const tue = (min) => ({ days: [{ day: 'Tue', at: '07:00', do: [{ s: 'run-easy', min, why: 'w' }] }] });
+  const base = { events: [{ title: 'Saturday ride', start: '2026-12-19T09:00:00', end: '2026-12-19T12:00:00' }] };
+  const client = fake([reply([submit(week(10))]), reply([submit(tue(30))])]);
+  let tries = 0;
+  const r = await plan_({ client, base, check: () => (++tries === 1 ? { ok: false, problems: ['x'], saveable: true } : { ok: true }) });
+  assert.deepEqual(r.plan.events.map((e) => e.start.slice(0, 10)), ['2026-12-14', '2026-12-15', '2026-12-19']);
+});
+
+test('hands on the words and sessions written so far, then what it fixes', async () => {
   const drafts = [];
   let t = 0;
-  const handlers = {};
+  let turn = 0;
   const client = {
-    beta: { messages: { stream: () => ({
-      on: (name, fn) => { handlers[name] = fn; },
-      finalMessage: async () => {
-        const events = [{ title: 'a' }, { title: 'b' }, { title: 'c' }];
-        handlers.inputJson?.('', { plan: { weekStart: 'w', events: events.slice(0, 1) } });
-        t += 5000;
-        handlers.inputJson?.('', { plan: { weekStart: 'w', events: events.slice(0, 2) } });
-        t += 100;
-        handlers.inputJson?.('', { plan: { weekStart: 'w', events: events.slice(0, 3) } });
-        t += 5000;
-        handlers.inputJson?.('', { plan: { weekStart: 'w', events } });
-        return reply([submit({ v: 1 })]);
-      },
-    }) } },
+    beta: { messages: { stream: () => {
+      const handlers = {};
+      return {
+        on: (name, fn) => { handlers[name] = fn; },
+        finalMessage: async () => {
+          const say = (snapshot, wait) => { t += wait; handlers.inputJson('', snapshot); };
+          if (turn++) return reply([submit(week(20))]);
+          handlers.thinking('So', 'So his form is low.');
+          t += 1000;
+          handlers.text('Your', 'Your form is −15.');
+          t += 1000;
+          say({ notes: ['Form'] }, 0);
+          say({ notes: ['Form −15'] }, 100); // too soon after the last one
+          say({ notes: ['Form −15'], days: [...week(10).days, { day: 'Tue' }] }, 1000);
+          return reply([submit(week(10))]);
+        },
+      };
+    } } },
   };
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck, now: () => t, onDraft: (p) => drafts.push(p) });
+  const check = (plan) => (lengthOf(plan) === 20 ? { ok: true } : { ok: false, problems: ['R8: too long'], saveable: true });
+  const r = await plan_({ client, check, now: () => t, onDraft: (p, live) => drafts.push([p.review.reasoning[0], p.events.length, live.step, live.problems ?? null, live.text ?? null, live.thought]) });
   assert.equal(r.stop, 'saved');
-  // The last session may be half written, so it waits; and at most one hand-on per DRAFT_EVERY_MS.
-  assert.deepEqual(drafts.map((d) => d.events.map((e) => e.title)), [['a'], ['a', 'b']]);
+  assert.deepEqual(drafts.map((d) => d.pop()), Array(5).fill('So his form is low.'));
+  assert.deepEqual(drafts, [
+    [undefined, 0, 'writing', null, null], [undefined, 0, 'writing', null, 'Your form is −15.'], ['Form', 0, 'writing', null, 'Your form is −15.'],
+    ['Form −15', 1, 'writing', null, 'Your form is −15.'], [undefined, 1, 'fixing', ['R8: too long'], 'Your form is −15.'],
+  ]);
 });
 
 /** A client whose first `n` requests throw the SDK's broken tool JSON error, then answers with `replies`. */
@@ -146,8 +168,8 @@ function garbled(n, replies) {
 }
 
 test('asks again when the plan comes back as broken JSON, and saves the next one', async () => {
-  const client = garbled(1, [reply([submit({ v: 1 })])]);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const client = garbled(1, [reply([submit(week(10))])]);
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'saved');
   assert.equal(client.calls.length, 2);
   assert.deepEqual(client.calls[1].messages, client.calls[0].messages);
@@ -155,7 +177,7 @@ test('asks again when the plan comes back as broken JSON, and saves the next one
 
 test('stops with bad_json after the broken-JSON retries, and never throws', async () => {
   const client = garbled(MAX_BAD_JSON + 1, []);
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'bad_json');
   assert.equal(r.plan, null);
 });
@@ -164,14 +186,14 @@ test('an API error is not broken JSON: it still throws', async () => {
   const err = Object.assign(new Error('Overloaded'), { status: 529 });
   assert.equal(isBadToolJson(err), false);
   const client = { beta: { messages: { stream: () => ({ finalMessage: async () => { throw err; } }) } } };
-  await assert.rejects(planWithClaude({ client, system: 'S', user: 'U', check: okCheck }), /Overloaded/);
+  await assert.rejects(plan_({ client, check: okCheck }), /Overloaded/);
 });
 
 test('a plan whose raw JSON is invalid (an unescaped quote the SDK read as a short title) goes back to be fixed', async () => {
   const calls = [];
   const streams = [
-    { json: '{"plan":{"title":"the "easy" run"}}', input: { plan: { title: 'the ' } } },
-    { json: '{"plan":{"v":2}}', input: { plan: { v: 2 } } },
+    { json: '{"headline":"the "easy" run"}', input: { ...week(10), headline: 'the ' } },
+    { json: JSON.stringify(week(20)), input: week(20) },
   ];
   const client = {
     beta: { messages: { stream: (params) => {
@@ -182,14 +204,14 @@ test('a plan whose raw JSON is invalid (an unescaped quote the SDK read as a sho
         on: (name, fn) => { handlers[name] = fn; },
         finalMessage: async () => {
           handlers.streamEvent?.({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: s.json } });
-          return reply([{ type: 'tool_use', id: `t${calls.length}`, name: 'submit_plan', input: s.input }]);
+          return reply([{ type: 'tool_use', id: `t${calls.length}`, name: 'submit_week', input: s.input }]);
         },
       };
     } } },
   };
-  const r = await planWithClaude({ client, system: 'S', user: 'U', check: okCheck });
+  const r = await plan_({ client, check: okCheck });
   assert.equal(r.stop, 'saved');
-  assert.deepEqual(r.plan, { v: 2 });
+  assert.equal(lengthOf(r.plan), 20);
   const back = calls[1].messages.at(-1).content[0];
   assert.equal(back.is_error, true);
   assert.match(back.content, /not valid JSON/);

@@ -1,0 +1,9 @@
+{
+  "fingerprint": "sha256:0214884db990cd6aedb56e6c3c7be2b77e762247c4121234a948d575d10fee92",
+  "model": "claude-sonnet-5-5",
+  "passed": 32,
+  "trials": 33,
+  "medianSeconds": 16.5,
+  "meanUsd": 0.036,
+  "at": "2026-12-14T02:55:48.089Z"
+}

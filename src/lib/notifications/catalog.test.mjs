@@ -112,3 +112,21 @@ test('a Coach reply: the reply as one plain line, a link to the Coach tab, one n
   assert.equal(r.event.idempotencyKey, 'coach.replied:m1');
   assert.equal(CATEGORIES.coach.mandatory, false);
 });
+
+test('the weekend planning nudge: links to the planner on that week, Sunday replaces Saturday', () => {
+  const sat = bindEvent('plan.reminder', { weekStart: '2026-12-07', slot: 'sat', datesText: 'Dec 7–13', draftReady: false }, { origin });
+  assert.ok(sat.ok);
+  assert.equal(sat.event.title, 'Plan Dec 7–13');
+  assert.match(sat.event.body, /isn't planned yet/);
+  assert.equal(sat.event.link, 'lift://planner?week=2026-12-07');
+  assert.equal(sat.event.webUrl, `${origin}/plan/week?week=2026-12-07`);
+  assert.equal(sat.event.category, 'planning');
+  assert.equal(sat.event.idempotencyKey, 'plan.reminder:2026-12-07:sat');
+  const sun = bindEvent('plan.reminder', { weekStart: '2026-12-07', slot: 'sun', datesText: 'Dec 7–13', draftReady: true }, { origin });
+  assert.ok(sun.ok);
+  assert.match(sun.event.body, /Coach drafted next week/);
+  assert.equal(sun.event.collapseKey, sat.event.collapseKey);
+  assert.notEqual(sun.event.idempotencyKey, sat.event.idempotencyKey);
+  assert.equal(CATEGORIES.planning.mandatory, false);
+  assert.ok(!bindEvent('plan.reminder', { weekStart: 'next', slot: 'sat', datesText: 'x', draftReady: false }, { origin }).ok);
+});

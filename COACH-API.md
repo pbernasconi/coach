@@ -12,6 +12,7 @@ Coach is the only source of truth; every client reads or writes through these ro
 | `POST/DELETE /api/app/push/devices`, `POST /api/app/push/opened`, `GET/PUT /api/app/push/preferences`, `POST /api/app/push/test` | `Bearer LIFT_SYNC_TOKEN` | Lift | Push notifications: the device token, taps, the category switches, a test push (lift/PUSH.md) |
 | `GET /api/app/health?tz=&days=30\|90` | `Bearer LIFT_SYNC_TOKEN` | Lift | The Health page for the Today tab: Garmin line, readiness, vitals, trends, body, labs (lift/APP-API.md, "Health") |
 | `PUT /api/app/feedback` | `Bearer LIFT_SYNC_TOKEN` | Lift | How a workout felt: feel, RPE, comment (workout_feedback; lift/APP-API.md, "Feedback") |
+| `GET /api/plan/draft?id=` | Clerk (the owner) | the planning screen | The draft Coach is writing, every 0.7 s: status, its text, notes, decisions and sessions so far (`DraftSoFar`, `planner-week.ts`) |
 | `PUT /api/app/plan/{id}/date`, `DELETE /api/app/plan/{id}` | `Bearer LIFT_SYNC_TOKEN` | Lift | Move a planned workout to another day, or delete it; refused for a done one; pushes Google Calendar (lift/APP-API.md, "Move a workout", "Delete a workout") |
 | `POST /api/app/plan` | `Bearer LIFT_SYNC_TOKEN` | Lift | Add a planned workout (the web's "+"); pushes Google Calendar (lift/APP-API.md, "Add a workout") |
 | `GET /api/app/coach`, `POST /api/app/coach/messages`, `POST /api/app/coach/files`, `GET /api/app/coach/files/{id}`, `POST /api/app/coach/proposals/{id}/apply\|undo\|dismiss` | `Bearer LIFT_SYNC_TOKEN` | Lift | The Coach tab: talk to Coach (Claude API), which proposes plan changes; Apply runs the plan writes and pushes Google Calendar (lift/APP-API.md, "Coach") |
@@ -69,8 +70,8 @@ The Garmin job's side of the planned runs (`scripts/garmin/workouts.py`). Bearer
 `{ from, to, ops: [{ op: 'create' | 'update' | 'delete', activityId, hash, date, workout, remote }] }` for the next
 14 days: `workout` is Garmin workout JSON (`src/lib/workouts/garmin.mjs`), `remote` is what Garmin has now
 (`{ workoutId, scheduleId, date }`). POST takes `{ results: [{ activityId, op, ok, error?, hash, remote }] }` (at most
-200) and stores them in `workout_syncs`. Indoor rides go to Zwift from the Mac (`scripts/zwift-workouts.mjs`), not
-through an API.
+200) and stores them in `workout_syncs`. Every planned ride goes to Zwift through intervals.icu (`/api/cron/workouts`),
+not through this route.
 
 ## Health
 

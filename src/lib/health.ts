@@ -4,7 +4,7 @@ import { loadAppWorkout } from '@/lib/plan/app-workout';
 import { resolveCards } from '@/lib/coach-chat/cards';
 import { planRows } from '@/lib/coach-chat/writes';
 import journal from '../../drizzle/meta/_journal.json';
-import { openProposal, type Proposal } from '@/lib/plan/proposals';
+import { acceptedWeeks, openProposal, type Proposal } from '@/lib/plan/proposals';
 import { loadPlanHistory } from '@/lib/plan/history';
 import { loadPlannerStatus } from '@/lib/planner/run';
 import { loadOutlook, loadPlanningContext } from '@/lib/plan/planning-context';
@@ -86,6 +86,7 @@ export async function runChecks(now = new Date(), { migrations = true }: { migra
     check('plan proposal', () => openProposal(userId)),
     check('past plans', () => loadPlanHistory(userId, today)),
     check('planning context', () => loadPlanningContext(userId, addDays(monday, 7), { strict: true })),
+    check('accepted weeks', () => acceptedWeeks(userId, monday)),
     check('planning screen', () => loadPlannerWeek(userId, addDays(monday, 7), { strict: true })),
     check('app planning screen', async () => plannerApp(await loadPlannerWeek(userId, addDays(monday, 7), { strict: true }))),
     check('plan outlook', () => loadOutlook(userId, { weekStart: addDays(monday, 7), rows: [] } as unknown as Proposal)),
