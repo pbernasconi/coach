@@ -8,7 +8,7 @@
 // calendar from a change in Coach. The calendar sync (/api/cron/calendar) runs the push every hour, so a
 // move reaches Coach, Zwift and the watch soon after.
 // A done workout's event shows what was done instead (doneEventFor): the activity's name, real time and numbers,
-// green. The planned event becomes the done one (same event id), so the day never shows both. The callers pass the
+// purple like the plan. The planned event becomes the done one (same event id), so the day never shows both. The callers pass the
 // done workouts as `actuals` (src/lib/calendar-sync/actuals.ts); a calendar move of a done event is not copied back.
 
 import { refreshAccessToken } from './sync.mjs';
@@ -16,7 +16,6 @@ import { minutesOf } from '../plan/end-time.mjs';
 
 export const HOME_TZ = 'America/Los_Angeles';
 const COLOR_ID = '3'; // Grape (purple)
-const DONE_COLOR_ID = '10'; // Basil (green)
 const API = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 // Always the live app, even from a local run: the link lands on the real calendar.
 export const COACH_URL = 'https://coach.paolobernasconi.com';
@@ -73,7 +72,7 @@ export function eventFor(w, weekStart = mondayOf(day(w.scheduled_date))) {
  */
 
 /**
- * The Google Calendar event body for a done workout: the actual activity in place of the plan, green, at the time it
+ * The Google Calendar event body for a done workout: the actual activity in place of the plan, purple, at the time it
  * was done (the planned time when the actual has none). Pure; tested.
  * @param {any} w  the workout row
  * @param {Actual} actual
@@ -86,7 +85,6 @@ export function doneEventFor(w, actual, weekStart = mondayOf(day(w.scheduled_dat
     summary: `✅ ${actual.title}`,
     description: [...(actual.lines ?? []), `Planned: ${w.title}`, `Open in Coach: ${url}`].filter(Boolean).join('\n\n'),
     source: { title: 'Coach', url },
-    colorId: DONE_COLOR_ID,
     extendedProperties: { private: { ...planned.extendedProperties.private, coachDone: 'true' } },
   };
   if (actual.time && actual.date) {
