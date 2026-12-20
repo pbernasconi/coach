@@ -3,16 +3,42 @@
 // (src/lib/planner/run.ts) builds it for each run. No file writes, no child processes.
 
 import { goalLine, loadGoals, measureGoals } from '../goals/goals.mjs';
-import { resolveTravel, dateKeysBetween, HOME_TZ } from '../../../scripts/travel.mjs';
+import { resolveTravel, dateKeysBetween, geocode, HOME_TZ } from '../../../scripts/travel.mjs';
+import { weekPlaces, zoneOf } from '../plan/where.mjs';
+import { gymsNear, staysOf, walk } from '../plan/stay-gyms.mjs';
 import { label, loadRotation } from '../../../scripts/rotation.mjs';
 import { untrusted } from '../../../scripts/untrusted.mjs';
-import { noteLines, noteText, setExtras } from '../../../scripts/lift-notes.mjs';
+import { exerciseLine, noteLines, noteText, ownNotes } from '../../../scripts/lift-notes.mjs';
 import { healthProfileMarkdown } from '../../../scripts/health-profile.mjs';
 import { feedbackLine } from '../plan/feedback.mjs';
 import { blockWeek, liftConsistency } from '../plan/consistency.mjs';
+import { HOLIDAY } from '../plan/rules.mjs';
 
 export const OWNER_ID = 'user_33cD9CNNEIECAQkXy0z1I2jpgw5';
 const HOME = { lat: 37.7749, lon: -122.4194, label: 'San Francisco, CA', tz: HOME_TZ };
+
+/** Calendar plans that are training (a hike or a ride with a friend): the planner counts them as the day's session. */
+const ACTIVE = /\b(hike|hiking|mtb|mnt bike|mountain bik\w*|bike ride|ride with|run with|trail run|long run|ski(ing)?|ski tour|climb(ing)?|surf(ing)?|tennis|padel|swim(ming)?)\b/i;
+/** Not a meeting: travel and transport rows land at any hour. */
+const TRANSIT = /\b(flight|train|commute|drive|taxi|uber|transfer|check[- ]?in|layover|airport)\b/i;
+
+/**
+ * Notes after a calendar line for the planner: an active plan is a session to count, and a meeting at night on the
+ * local clock of a trip was probably typed on the home clock.
+ * @param {{ summary?: string, start_time: any, end_time: any, is_all_day?: boolean }} e @param {string} tz the day's zone
+ */
+export function eventFlags(e, tz) {
+  if (e.is_all_day) return HOLIDAY.test(String(e.summary ?? '')) ? ' — 🎉 holiday or family day: one short easy session at most (≤ 60 min, early, no lift, nothing hard), or rest' : '';
+  const out = [];
+  const title = String(e.summary ?? '');
+  const mins = Math.round((new Date(e.end_time).getTime() - new Date(e.start_time).getTime()) / 60000);
+  if (ACTIVE.test(title) && mins >= 45) out.push(`🏃 active plan (${Math.round(mins / 6) / 10} h): count it as the day's training session`);
+  if (tz !== HOME.tz && !TRANSIT.test(title)) {
+    const h = Number(new Date(e.start_time).toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }));
+    if (h >= 23 || h < 6 || (ACTIVE.test(title) && h >= 16)) out.push('⚠️ odd hour here: maybe typed on the home clock; say so in `context`, and plan as if it is at a normal local hour');
+  }
+  return out.length ? ` — ${out.join('; ')}` : '';
+}
 
 /**
  * @param {any} sql  a tagged-template SQL client (src/db or src/db/neon.mjs)
@@ -188,6 +214,43 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   } catch (e) {
     console.error('travel detection failed (assuming home):', e.message);
   }
+  // Where he is each day and its zone (where.mjs): flights from 3 weeks back (a trip begun earlier) and all-day
+  // holds like "NYC". The calendar below, the sessions' times and the R11 check all use it.
+  const weekKey = weekStart.toISOString().slice(0, 10);
+  let where = { days: [], zones: [], flights: [] };
+  try {
+    const travelRows = await sql`
+      SELECT ce.summary, ce.start_time, ce.end_time, ce.is_all_day, ce.location
+      FROM calendar_events ce JOIN calendar_connections cc ON cc.id = ce.connection_id
+      WHERE cc.user_id = ${USER_ID} AND ce.status <> 'cancelled'
+        AND ce.start_time >= ${new Date(weekStart.getTime() - 21 * 86400_000).toISOString()}
+        AND ce.start_time < ${horizonEnd.toISOString()}
+        AND (ce.is_all_day OR ce.summary ILIKE 'flight to %')
+      ORDER BY ce.start_time LIMIT 300`;
+    where = await weekPlaces(travelRows, weekKey, { geocode, days: 7 * WEEKS });
+  } catch (e) {
+    console.error('where-am-I failed (assuming home):', e.message);
+  }
+  const tzOn = (key) => zoneOf(where.days, key, HOME.tz);
+
+  // Stays on the calendar ("Stay at …" holds with an address) and the gyms near each (stay-gyms.mjs), so a trip with
+  // a gym down the road plans full-gym lifts. OpenStreetMap is slow and rate-limited, so a few stays at most.
+  /** @type {{ title: string, address: string, from: string, to: string, gyms: { name: string, m: number }[] }[]} */
+  const stays = [];
+  try {
+    const stayRows = await sql`
+      SELECT ce.summary, ce.start_time, ce.end_time, ce.is_all_day, ce.location
+      FROM calendar_events ce JOIN calendar_connections cc ON cc.id = ce.connection_id
+      WHERE cc.user_id = ${USER_ID} AND ce.status <> 'cancelled' AND ce.location IS NOT NULL
+        AND ce.end_time > ${weekStart.toISOString()} AND ce.start_time < ${horizonEnd.toISOString()}
+      ORDER BY ce.start_time LIMIT 400`;
+    for (const st of staysOf(stayRows).slice(0, 4)) {
+      const near = await gymsNear(st.address).catch((e) => (console.error(`gyms near ${st.address}:`, e.message), null));
+      stays.push({ ...st, gyms: (near?.gyms ?? []).map((g) => ({ name: g.name, m: g.m })) });
+    }
+  } catch (e) {
+    console.error('stays and gyms failed:', e.message);
+  }
 
   // ===== 7. Weather — one fetch per distinct place, following the itinerary =====
   const WX_CODES = { 0:'clear',1:'mostly clear',2:'partly cloudy',3:'overcast',45:'fog',48:'fog',51:'drizzle',53:'drizzle',55:'drizzle',61:'rain',63:'rain',65:'rain',71:'snow',73:'snow',75:'snow',80:'showers',81:'showers',82:'showers',95:'thunderstorm' };
@@ -203,7 +266,7 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
     const u = new URL('https://api.open-meteo.com/v1/forecast');
     u.searchParams.set('latitude', String(place.lat));
     u.searchParams.set('longitude', String(place.lon));
-    u.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code,wind_speed_10m_max');
+    u.searchParams.set('daily', 'temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code,wind_speed_10m_max,sunrise,sunset');
     u.searchParams.set('timezone', place.tz ?? 'UTC');
     u.searchParams.set('start_date', keys[0]);
     u.searchParams.set('end_date', keys.at(-1));
@@ -222,6 +285,9 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
       precipMm: Math.round((wx.daily.precipitation_sum[i] ?? 0) * 10) / 10,
       windKph: Math.round(wx.daily.wind_speed_10m_max[i]),
       conditions: WX_CODES[wx.daily.weather_code[i]] ?? `code ${wx.daily.weather_code[i]}`,
+      // Local wall-clock times (the request's timezone is the place's): R14 keeps runs away from home in daylight.
+      sunrise: wx.daily.sunrise?.[i]?.slice(11, 16) ?? null,
+      sunset: wx.daily.sunset?.[i]?.slice(11, 16) ?? null,
     })).filter((w) => keys.includes(w.date));
   }
 
@@ -248,6 +314,8 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
 
   // ===== 8. Lift templates (the strength programming; synced from the Lift app) =====
   const liftTemplates = [];
+  /** The templates' how-to texts, which Lift copies into each session: not Paolo's notes. */
+  const templateNotes = [];
   try {
     const rows = await sql`SELECT entity, id, payload FROM lift_rows WHERE deleted_at IS NULL AND entity IN ('template', 'templateExercise', 'exercise')`;
     const names = new Map(rows.filter((r) => r.entity === 'exercise').map((r) => [String(r.id), r.payload.name]));
@@ -257,6 +325,7 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
         .sort((a, b) => (a.payload.position ?? 0) - (b.payload.position ?? 0))
         .map((r) => {
           const p = r.payload;
+          templateNotes.push(p.note);
           const reps = p.repMin === p.repMax ? `${p.repMin}` : `${p.repMin}–${p.repMax}`;
           const w = p.weightValue ? ` @ ${p.weightValue} ${p.weightUnit ?? ''}`.trimEnd() : '';
           return `${p.setCount} × ${reps}${w} ${names.get(String(p.exerciseID).toLowerCase()) ?? 'exercise'}${p.note ? ` (${p.note})` : ''}`;
@@ -296,21 +365,10 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
       if (!ses.exercises.has(r.pos)) ses.exercises.set(r.pos, { name: r.ex, loadMode: r.lm, note: r.enote, sets: [] });
       ses.exercises.get(r.pos).sets.push(r);
     }
-    const wt = (w, lm) => (w == null ? (lm === 'bodyweight' ? 'bw' : '-') : `${lm === 'bodyweight' ? '+' : ''}${Number(w)}`);
-    for (const ses of bySession.values()) {
-      const lines = [...ses.exercises.values()].map((e) => {
-        const work = e.sets.filter((x) => x.kind !== 'warmUp');
-        const sets = ses.day < todayLocal
-          ? work.filter((x) => x.status === 'done').map((x) => {
-            const extras = setExtras(x.rpe, x.stnote);
-            return `${x.ar ?? '?'}×${wt(x.aw, e.loadMode)}${extras ? ` (${extras})` : ''}`;
-          })
-          : work.map((x) => `${x.tr ?? '?'}×${wt(x.tw, e.loadMode)}`);
-        const unit = e.sets.find((x) => x.unit)?.unit ?? 'lb';
-        const note = noteText(e.note);
-        return `${e.name}${e.loadMode === 'perHand' ? ' (each hand)' : ''}: ${sets.join(', ') || 'nothing logged'} ${unit}${note ? ` — note: ${note}` : ''}`;
-      });
-      const exercises = [...ses.exercises.values()].map((e) => ({ name: e.name, note: e.note }));
+    const own = ownNotes([...bySession.values()].map((ses) => ({ ...ses, exercises: [...ses.exercises.values()] })), templateNotes);
+    for (const ses of own) {
+      const lines = ses.exercises.map((e) => exerciseLine(e, ses.day < todayLocal));
+      const exercises = ses.exercises.map((e) => ({ name: e.name, note: e.note, setNotes: e.sets.filter((x) => x.status === 'done').map((x) => x.stnote).filter(Boolean) }));
       (ses.day < todayLocal ? liftSessions.logged : liftSessions.planned)
         .push({ day: ses.day, title: ses.title, note: noteText(ses.note), exercises, lines });
     }
@@ -411,21 +469,30 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   md.push('');
 
   // Travel first — it reframes everything below it.
-  if (travel.away || travel.flights.length) {
-    md.push(`## ⚠️ Travel Detected in Horizon`);
+  if (where.days.some((d) => !d.home) || travel.flights.length) {
+    md.push(`## ⚠️ Travel: where Paolo is each day`);
     for (const f of travel.flights) {
-      md.push(`- ✈️ **${new Date(f.depart).toISOString().slice(0, 10)}** ${untrusted(f.summary)} — arrives ${new Date(f.arrive).toISOString().slice(0, 16).replace('T', ' ')}Z`);
+      md.push(`- ✈️ ${untrusted(f.summary)}: departs ${new Date(f.depart).toISOString().slice(0, 16).replace('T', ' ')}Z, lands ${new Date(f.arrive).toISOString().slice(0, 16).replace('T', ' ')}Z`);
     }
     for (const t of travel.trips) md.push(`- 🧳 ${untrusted(t.summary)} (${t.from.slice(0, 10)} → ${t.to.slice(0, 10)})`);
     md.push('');
-    md.push('| Date | Where | Timezone | Travel day? |');
-    md.push('|---|---|---|---|');
-    for (const key of dateKeysBetween(weekStart, horizonEnd)) {
-      const p = travel.placeByDate[key];
-      md.push(`| ${key} | ${p ? p.label : '_in transit_'} | ${p?.tz ?? '–'} | ${travel.travelDays.includes(key) ? '✈️ yes' : ''} |`);
+    md.push('| Date | Where | Timezone | Flight that day? | Body clock |');
+    md.push('|---|---|---|---|---|');
+    for (const d of where.days) {
+      const lag = Number(d.lagH ?? 0);
+      const body = lag >= 4 ? `⚠️ ${Math.round(lag)} h behind: easy, 11:00–16:00` : lag <= -4 ? `${Math.round(-lag)} h ahead: train late afternoon` : Math.abs(lag) >= 1 ? `${Math.round(Math.abs(lag))} h ${lag > 0 ? 'behind' : 'ahead'}` : 'settled';
+      md.push(`| ${d.date} ${DOW_NAMES[new Date(`${d.date}T00:00:00Z`).getUTCDay()]} | ${untrusted(d.label)} | ${d.tz} | ${d.travel ? '✈️ yes' : ''} | ${body} |`);
     }
     md.push('');
-    md.push(`**Planning implications**: stamp workout events with the local timezone above, not ${HOME.tz}. Travel days → rest or easy only. Days away from ${HOME.label} → no bike/barbell unless a gym is known; prefer running + hotel dumbbell work.`);
+    if (stays.length) {
+      md.push('### Stays and the gyms near them');
+      for (const st of stays) {
+        const g = st.gyms.length ? st.gyms.map((x) => `${untrusted(x.name)} ${walk(x.m)}`).join(', ') : 'no gym found within 2 km (hotel gym or bands)';
+        md.push(`- ${st.from} → ${st.to}: ${untrusted(st.title)} (${untrusted(st.address)}): ${g}`);
+      }
+      md.push('');
+    }
+    md.push(`**Local time, always.** Every time in the calendar below is already on the clock of where he is that day. Write each session's \`start\`/\`end\` on that local clock and stamp \`timeZone\` with the day's zone above (leave it out on ${HOME.tz} days). Plan at normal local hours for where he is (not ${HOME.label} hours): mornings 06:00–08:30 before the day's first meeting, or the evening gap; never during a flight, and not in the first ~3 h after landing. A flight day is rest or one short easy session at the departure city before leaving for the airport. **Body clock** (R13): while it is 4 h or more behind after flying east, easy sessions only, between 11:00 and 16:00 local (daylight and exercise then move the clock forward; early morning there is his night); hard sessions from the first day it is under 4 h. **Gyms away** (Paolo, 2026-11-10: travel is not a floor week): a stay with a gym within ~1.5 km above → full-gym lifts there (\`Heavy barbell\`, or \`Travel arms-first (dumbbells)\`); no gym listed → \`Travel arms-first (dumbbells)\` in the hotel gym, or \`Travel arms-first (bands)\` in the room. No bike unless a gym with bikes is near (a gym bike or treadmill works for Z2). Runs in daylight (sunrise and sunset in the forecast below).`);
     md.push('');
   }
 
@@ -454,13 +521,13 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
         // The day comes from the local wall clock, not UTC: 18:00 in San Francisco is already the next day in UTC.
         const homeKey = localDateKey(s, HOME.tz);
         // Render each event in the timezone of wherever he actually is that day.
-        const tz = travel.placeByDate[homeKey]?.tz ?? HOME.tz;
+        const tz = tzOn(homeKey);
         // All-day events are stored at midnight UTC of their date.
         const key = e.is_all_day ? s.toISOString().slice(0, 10) : localDateKey(s, tz);
         const day = DOW_NAMES[new Date(`${key}T00:00:00Z`).getUTCDay()];
         const fmt = (d) => d.toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
         const tzTag = tz === HOME.tz ? '' : ` _(${tz})_`;
-        md.push(`> - **${day} ${key.slice(5)}** ${e.is_all_day ? '(all-day)' : `${fmt(s)}–${fmt(eend)}`} · ${untrusted(e.summary)}${tzTag}`);
+        md.push(`> - **${day} ${key.slice(5)}** ${e.is_all_day ? '(all-day)' : `${fmt(s)}–${fmt(eend)}`} · ${untrusted(e.summary)}${tzTag}${eventFlags(e, tz)}`);
       }
     }
     md.push('');
@@ -468,10 +535,10 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
     md.push('### Weather forecast');
     const wx = weather.filter((x) => x.date >= w.key && x.date < w.end.toISOString().slice(0, 10));
     if (wx.length) {
-      md.push('| Date | Where | Lo–Hi | Conditions | Precip | Wind |');
-      md.push('|---|---|---|---|---|---|');
+      md.push('| Date | Where | Lo–Hi | Conditions | Precip | Wind | Daylight |');
+      md.push('|---|---|---|---|---|---|---|');
       for (const x of wx) {
-        md.push(`| ${x.date} | ${x.location} | ${x.tempMin}–${x.tempMax}°C | ${x.conditions} | ${x.precipPct}% / ${x.precipMm}mm | ${x.windKph} kph |`);
+        md.push(`| ${x.date} | ${x.location} | ${x.tempMin}–${x.tempMax}°C | ${x.conditions} | ${x.precipPct}% / ${x.precipMm}mm | ${x.windKph} kph | ${x.sunrise && x.sunset ? `${x.sunrise}–${x.sunset}` : ''} |`);
       }
       const missing = dateKeysBetween(w.start, w.end).filter((k) => !wx.some((x) => x.date === k));
       if (missing.length) md.push(`\n_No forecast for: ${missing.join(', ')} (beyond 16-day range or in transit)._`);
@@ -602,10 +669,12 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
         .filter((e) => new Date(e.start_time) >= w.start && new Date(e.start_time) < w.end)
         .map((e) => ({
           summary: e.summary, start: e.start_time, end: e.end_time, allDay: e.is_all_day, location: e.location, coach: e.coach, declined: e.declined,
-          tz: travel.placeByDate[localDateKey(new Date(e.start_time), HOME.tz)]?.tz ?? HOME.tz,
+          tz: tzOn(localDateKey(new Date(e.start_time), HOME.tz)),
         })),
     })),
     home: HOME,
+    // Where he is each day and its zone (R11 and the sessions' timeZone).
+    where: where.days,
     travel: {
       away: travel.away,
       flights: travel.flights,
@@ -617,6 +686,7 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
     },
     rotation,
     weather,
+    stays,
     liftTemplates,
     liftSessions,
     goals: goals ?? null,

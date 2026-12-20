@@ -23,6 +23,12 @@ nonisolated enum WorkoutAction: Equatable, Sendable {
     case editorDismissed
     /// "Add note" or the note under the header: opens the note editor for the whole session.
     case sessionNoteTapped
+    /// An item of the warm-up card (easy cardio, a prep move): ticks it, or unticks a ticked one.
+    case warmUpItemTapped(Int)
+    /// The folded warm-up card's header: opens it again, or folds it.
+    case warmUpHeaderTapped
+    /// A warm-up move's picture or name: opens its catalog page (the animation and the steps).
+    case warmUpHowToTapped(catalogID: String)
     /// "Add note" or "Edit note" in an exercise's options: opens the note editor for that exercise.
     case exerciseNoteTapped(UUID)
     case noteTextChanged(String)
@@ -45,6 +51,8 @@ nonisolated enum WorkoutAction: Equatable, Sendable {
     /// An exercise's "…": move it or remove it.
     case exerciseOptionsTapped(UUID)
     case optionsDismissed
+    /// "Swap exercise" in an exercise's "…": opens the picker to swap it for another, keeping its sets.
+    case exerciseSwapTapped(UUID)
     case exerciseMoveUpTapped(UUID)
     case exerciseMoveDownTapped(UUID)
     /// Removes the exercise at once and offers Undo (product rule).

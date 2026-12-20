@@ -2,7 +2,7 @@ import Foundation
 import LiftCore
 import LiftStore
 
-/// The session-level actions: Start, add, move and remove exercises, finish, discard, Save as template. Each
+/// The session-level actions: Start, add, swap, move and remove exercises, finish, discard, Save as template. Each
 /// write goes through `WorkoutSessionEdits`; the toast it returns (or the failure) is shown here.
 extension WorkoutViewModel {
     /// One session write; it returns the toast to show, if any.
@@ -24,6 +24,9 @@ extension WorkoutViewModel {
         guard let detail else { return nil }
         switch action {
         case .addExerciseTapped: edits.router.open(.exercisePicker(.session(detail.id)))
+        case .exerciseSwapTapped(let id):
+            guard let item = detail.items.first(where: { $0.id == id }) else { return nil }
+            edits.router.open(.exercisePicker(.swap(sessionExerciseID: id, exerciseID: item.exercise.exerciseID)))
         case .summaryTapped: edits.router.open(.workoutSummary(detail.id))
         default: return sessionWrite(for: action, detail: detail).flatMap(perform)
         }
@@ -136,7 +139,12 @@ extension WorkoutViewModel {
     func addSet(to exerciseID: UUID) -> Task<Void, Never>? {
         guard let item = detail?.items.first(where: { $0.id == exerciseID }) else { return nil }
         let last = item.sets.last { $0.kind == .working } ?? item.sets.last
-        let target = last?.target ?? .none
+        var target = last?.target ?? .none
+        // After a kg/lb switch the last set can be a logged one in the old unit: copy its load as one the plates make.
+        if let unit = detail?.session.unitsAtLog, let weight = target.weight, weight.unit != unit {
+            target.weight = weight.converted(to: unit)
+                .rounded(to: gym.setup.increment(for: item.exercise.equipment, in: unit))
+        }
         return write { _ = try await $0.addSet(to: exerciseID, kind: .working, target: target) }
     }
 

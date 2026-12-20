@@ -16,15 +16,20 @@ import { monthSpend as spendOn, recordAiUsage } from '@/lib/ai-usage/store';
 import { CHAT_FEATURES, usageOf } from '@/lib/ai-usage/usage.mjs';
 import { checkCard, type CardRef, type Question } from './cards.mjs';
 import { resolveCards, type Attachment } from './cards';
-import { asReplacements, checkProposalInput, isStale, landedIssues, planText, recheck, undoPlan, fingerprint, type Card, type Change, type Item } from './changes.mjs';
+import { activitiesText, asReplacements, checkProposalInput, isStale, landedIssues, planText, recheck, undoPlan, fingerprint, type Card, type Change, type Item } from './changes.mjs';
 import { chatMessages, chatRequest, chatWithClaude, EFFORT, MODEL, type ChatEvent, type Turn } from './chat.mjs';
 import { recentChangesText } from '@/lib/plan/change-log';
-import { ApplyError, applyAll, planRows, undoAll } from './writes';
+import { ApplyError, applyAll, planRows, planView, undoAll } from './writes';
 import { undoRecord, type UndoRecord } from './undo-record.mjs';
 import { fileBlock, fileNote, filesPhrase, filesToSend, type FileData, type FileRef } from './files.mjs';
 import { claimFiles, fileData, unclaimedFiles } from './files-store';
 import { runReadTool } from './tools';
 import { loadLiftTemplates } from './lift-tools';
+import { loadGoalContext } from './goal-tools';
+import { loadLiveRows } from './live-workout';
+import { liveWorkout } from './live-workout.mjs';
+import { runPlanner } from '@/lib/planner/run';
+import { after as afterResponse } from 'next/server';
 import { CHAT_MONTHLY_CAP_USD, PROMPTS, SUGGESTIONS, chatContext, chatSystemPrompt } from './prompt.mjs';
 
 type Row = Record<string, unknown>;
@@ -272,12 +277,16 @@ export async function sendMessage(
   // Claude starts).
   const reads: Record<string, number> = {};
   const readyP = timed(chatReady(userId), reads, 'readyMs', started);
-  const rowsP = timed(planRows(userId, today), reads, 'planMs', started);
+  const viewP = timed(planView(userId, today), reads, 'planMs', started);
   const profileP = timed(buildProfile(sql, { userId, weeks: 2 }), reads, 'profileMs', started);
   // The change log is a nice-to-have: a failed read leaves it out instead of failing the answer.
   const changesP = timed(recentChangesText(userId, timeZone).catch(() => null), reads, 'changesMs', started);
   // The Lift templates in full, for a { op: "template" } change; a failed read only turns those off.
   const liftP = early(loadLiftTemplates().catch((e) => { console.error('[coach-chat] lift templates', e); return null; }));
+  // His events and milestone goals, for an { op: "event" | "goal" } change; a failed read only turns those off.
+  const goalsP = early(loadGoalContext(userId).catch((e) => { console.error('[coach-chat] goals', e); return null; }));
+  // The Lift workout under way, if any: so "look at my workout" means this one. A failed read only leaves it out.
+  const liveP = early(loadLiveRows(Date.now()).catch((e) => { console.error('[coach-chat] live workout', e); return null; }));
   let threadId = await openThread(userId);
   if (!threadId) {
     threadId = createId();
@@ -312,9 +321,10 @@ export async function sendMessage(
 
   let context: string | null = null;
   try {
-    const [rows, profile, data, changes, lift] = await Promise.all([rowsP, profileP, dataP, changesP, liftP]);
+    const [{ rows, activities }, profile, data, changes, lift, goals, liveRows] = await Promise.all([viewP, profileP, dataP, changesP, liftP, goalsP, liveP]);
     const system = chatSystemPrompt();
-    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today), profileMd: profile.md, changes });
+    const live = liveRows ? liveWorkout(liveRows, rows, today, timeZone) : null;
+    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today, live?.planId ?? null), activities: activitiesText(activities, rows, today), profileMd: profile.md, changes, live: live?.text ?? null });
     prepMs = Date.now() - started;
     const result = await chatWithClaude({
       client: new Anthropic({ timeout: 100_000, maxRetries: 1 }),
@@ -323,11 +333,11 @@ export async function sendMessage(
       context,
       text: text || `(Paolo sent ${filesPhrase(files)} with no words.)`,
       files: files.map((f): object => (data.has(f.id) ? fileBlock(data.get(f.id)!) : { type: 'text', text: fileNote(f) })),
-      check: (input, attempt) => checkProposalInput(input, { rows, today, templates: templateNames(profile), lift }, attempt),
+      check: (input, attempt) => checkProposalInput(input, { rows, today, templates: templateNames(profile), activities, lift, goals, timeZone, nowMs: Date.now() }, attempt),
       checkCard: (input) => checkCard(input, { rows, today }),
       deadline: started + BUDGET_MS,
       onEvent: emit,
-      readData: (name, input) => runReadTool(userId, today, name, input),
+      readData: (name, input) => runReadTool(userId, today, name, input, { timeZone }),
     });
     let proposal: ProposalView | null = null;
     if (result.proposal) {
@@ -454,13 +464,14 @@ export async function applyProposal(userId: string, id: string, today: string): 
   const { ops: asked, basis } = p.changes as { ops: Change[]; basis: Record<string, string> };
   const warned = (p.warnings as string[]) ?? [];
   let rows;
+  let activities;
   try {
-    rows = await planRows(userId, today);
+    ({ rows, activities } = await planView(userId, today));
   } catch (error) {
     await reopen('open');
     throw error;
   }
-  const problems = isStale(basis, rows) ? ['a workout on this card changed after Coach suggested it'] : recheck(asked, { rows, today }, warned);
+  const problems = isStale(basis, rows) ? ['a workout on this card changed after Coach suggested it'] : recheck(asked, { rows, today, activities }, warned);
   if (problems.length) {
     const result = [`Nothing changed: ${problems[0]}. Ask Coach again and it will plan from the week as it is now.`];
     await reopen('stale', result);
@@ -486,6 +497,12 @@ export async function applyProposal(userId: string, id: string, today: string): 
   // What the plan looks like now: each change where the card said, and each touched workout's fingerprint for Undo.
   const now = await planRows(userId, today).catch(() => null);
   const result = now ? landedIssues(ops, applied.added, now).map((t) => `${t}. Check it on the Week tab.`) : [];
+  // A week to plan: the planner drafts it now (up to 5 minutes, the route's maxDuration); Paolo accepts it on Plan.
+  for (const u of applied.undo) {
+    if (u.op !== 'plan_week') continue;
+    afterResponse(() => runPlanner(userId, u.proposalId).then(() => undefined, (e: unknown) => console.error('Coach chat: week draft:', e)));
+    result.push(`Coach is drafting the ${String(u.title ?? 'week').toLowerCase()}. It takes about 15 seconds; review and accept it on Plan.`);
+  }
   const touched = new Set([...Object.keys(basis), ...applied.added.filter((x): x is string => Boolean(x))]);
   const after = now ? Object.fromEntries(now.filter((r) => touched.has(r.id)).map((r) => [r.id, fingerprint(r)])) : null;
   const record: UndoRecord = { steps: applied.undo, after, result };

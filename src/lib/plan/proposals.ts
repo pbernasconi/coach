@@ -7,7 +7,8 @@
 import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toDay, toIso } from '@/lib/db-time.mjs';
-import { pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { followWorkoutInLift, removeFromLift } from '@/lib/lift/edit-store';
 import { importPlan } from '@/lib/plan/import.mjs';
 import { checkPlan } from '@/lib/plan/proposal.mjs';
@@ -15,7 +16,7 @@ import { checkProposal, todayOf } from '@/lib/plan/rules.mjs';
 import { editPlan } from '@/lib/plan/draft.mjs';
 import { cleanReview } from '@/lib/plan/review.mjs';
 import type { StructuredWorkout } from '@/lib/plan/queries';
-import { mondayOf } from '@/lib/plan/week.mjs';
+import { mondayOf, todayIn } from '@/lib/plan/week.mjs';
 
 export type PlanRequest = {
   kind: 'weekly' | 'checkin'; weekStart: string; feel: string | null; focus: string | null; lock: string | null;
@@ -45,7 +46,12 @@ export type Proposal = {
   checks: ProposalChecks | null;
   /** 1 for a first draft, then one more for each change Paolo asked for. */
   version: number;
+  /** What Coach is doing while it writes the plan (loop.mjs), or null when it is not writing. */
+  live: DraftLive | null;
 };
+/** `fixing`: the week broke a rule, and Coach is writing the days that change; `problems` are the rules' messages;
+ * `thought` is the summary of its thinking, `text` what it tells Paolo about the week before it writes it. */
+export type DraftLive = { step: 'writing' | 'fixing'; problems: string[]; thought: string | null; text: string | null };
 
 type Row = Record<string, unknown>;
 
@@ -70,7 +76,15 @@ function toProposal(r: Row): Proposal {
     review: r.plan ? cleanReview((r.plan as { review?: unknown }).review) : null,
     checks: cleanChecks(r.checks),
     version: Number((r.request as PlanRequest | null)?.revise?.version ?? 1),
+    live: r.status === 'running' ? liveOf(r.plan) : null,
   };
+}
+
+function liveOf(plan: unknown): DraftLive | null {
+  const live = (plan as { live?: { step?: unknown; problems?: unknown; thought?: unknown; text?: unknown } } | null)?.live;
+  if (live?.step !== 'writing' && live?.step !== 'fixing') return null;
+  const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+  return { step: live.step, problems: Array.isArray(live.problems) ? live.problems.map(String).slice(0, 5) : [], thought: words(live.thought), text: words(live.text) };
 }
 
 function cleanChecks(v: unknown): ProposalChecks | null {
@@ -132,8 +146,19 @@ export async function submitPlan(
 
 export async function failRequest(userId: string, id: string, error: string) {
   await sql`
-    UPDATE plan_proposals SET status = 'failed', error = ${error.slice(0, 500)}, updated_at = NOW()
+    UPDATE plan_proposals SET status = 'failed', error = ${error.slice(0, 500)}, updated_at = NOW(),
+      plan = CASE WHEN status = 'running' THEN NULL ELSE plan END
     WHERE id = ${id} AND user_id = ${userId} AND status IN ('requested', 'running')`;
+}
+
+/**
+ * The week the planner has written so far (with `live`, what it is doing), while it writes the rest: the planning
+ * screen shows it as it comes. Only a running request takes them, so a late write never covers the finished plan.
+ */
+export async function saveDraftSoFar(userId: string, id: string, plan: unknown) {
+  await sql`
+    UPDATE plan_proposals SET plan = ${JSON.stringify(plan)}::jsonb
+    WHERE id = ${id} AND user_id = ${userId} AND status = 'running'`;
 }
 
 /**
@@ -158,7 +183,7 @@ export async function openProposal(userId: string): Promise<Proposal | null> {
  */
 async function sweepServerRuns(userId: string) {
   await sql`
-    UPDATE plan_proposals p SET status = 'failed', error = 'The planner ran out of time. Try again.', updated_at = NOW()
+    UPDATE plan_proposals p SET status = 'failed', error = 'The planner ran out of time. Try again.', updated_at = NOW(), plan = NULL
     WHERE p.user_id = ${userId} AND p.status = 'running' AND EXISTS (
       SELECT 1 FROM plan_runs r WHERE r.proposal_id = p.id AND r.status = 'running' AND r.created_at < NOW() - INTERVAL '6 minutes')`;
   await sql`
@@ -212,7 +237,8 @@ export async function reviseRequest(
   if (!r) return { error: 'This draft is no longer open.' };
   const old = r.request as PlanRequest;
   const newId = await createRequest(userId, {
-    ...old, ...answers, kind: old.kind, weekStart: old.weekStart, revise: { fromId: id, note: text, version: (old.revise?.version ?? 1) + 1 },
+    // A week that has started by now is a check-in, even when the draft was made the Sunday before.
+    ...old, ...answers, kind: old.weekStart <= mondayOf(todayIn(HOME_TZ)) ? 'checkin' : old.kind, weekStart: old.weekStart, revise: { fromId: id, note: text, version: (old.revise?.version ?? 1) + 1 },
   });
   await sql`
     UPDATE plan_proposals SET status = 'rejected', decided_at = NOW(), updated_at = NOW(), error = 'Changed on request.'
@@ -251,7 +277,7 @@ export async function undoRevision(userId: string, id: string): Promise<{ id: st
  * Paolo moves, shortens or removes a session in a draft (draft.mjs). The plan checks run again on the changed week.
  */
 export async function editDraft(
-  userId: string, id: string, op: { kind: string; index: number; date?: string; time?: string; minutes?: number },
+  userId: string, id: string, op: { kind: string; index: number; date?: string; time?: string; minutes?: number; timeZone?: string },
 ): Promise<{ ok: true } | { error: string }> {
   const [r] = (await sql`
     SELECT week_start, request, plan, context FROM plan_proposals WHERE id = ${id} AND user_id = ${userId} AND status = 'proposed'`) as Row[];
@@ -289,7 +315,7 @@ export async function rejectProposal(userId: string, id: string) {
 /** Pushes plan weeks to Google Calendar (the plan apply job, after Lift added the planned sets to the descriptions). */
 export async function pushWeeks(userId: string, weeks: string[]) {
   const out = [];
-  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w))) });
+  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w), withActuals(userId))) });
   return out;
 }
 
@@ -308,4 +334,12 @@ export async function dispatchWorkflow(file: string, inputs: Record<string, stri
     signal: AbortSignal.timeout(15_000),
   });
   return res.ok ? { ok: true } : { error: `GitHub refused to start ${file} (HTTP ${res.status}).` };
+}
+
+/** The Mondays from `from` on (the planner's eight weeks) that have an accepted plan: weekly or check-in. */
+export async function acceptedWeeks(userId: string, from: string): Promise<string[]> {
+  const rows = (await sql`
+    SELECT DISTINCT week_start FROM plan_proposals
+    WHERE user_id = ${userId} AND status = 'accepted' AND week_start >= ${from}::date AND week_start < ${from}::date + 56`) as Row[];
+  return rows.map((r) => toDay(r.week_start)).filter((d): d is string => !!d);
 }

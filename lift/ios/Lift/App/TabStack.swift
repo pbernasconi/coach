@@ -109,14 +109,16 @@ struct TabRootScreen: View {
                     units: dependencies.units,
                     coachPlan: dependencies.coachPlan
                 ),
-                makePlanner: {
+                makePlanner: { week in
                     WeekPlannerViewModel(
                         data: dependencies.appData,
                         clock: dependencies.clock,
                         now: dependencies.now,
-                        calendar: dependencies.calendar
+                        calendar: dependencies.calendar,
+                        week: week
                     )
                 },
+                plannerRequest: dependencies.tabs.plannerRequest,
                 opensPlanner: options.isDemo && options.opening == .planner
             )
         case .settings:
@@ -127,6 +129,8 @@ struct TabRootScreen: View {
                     health: dependencies.health,
                     units: dependencies.units,
                     practice: dependencies.practice,
+                    sessions: dependencies.sessions,
+                    gym: dependencies.gym,
                     data: dependencies.appData,
                     now: dependencies.now,
                     calendar: dependencies.calendar,

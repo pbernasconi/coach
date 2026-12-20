@@ -41,14 +41,22 @@ import Testing
         #expect(detail.items.map(\.exercise.displayName) == [Fixtures.squat.name, Fixtures.dumbbellBench.name])
         #expect(detail.items.map(\.exercise.loadMode) == [.total, .perHand])
         #expect(detail.items.map(\.exercise.restSeconds) == [120, 120])
-        #expect(detail.items.map(\.sets.count) == [3, 2])
-        #expect(detail.items[0].sets.allSatisfy { $0.target == SetTarget(reps: 5, weight: .kg(80)) })
-        #expect(detail.items[1].sets.allSatisfy { $0.target == SetTarget(repRange: 8...12) })
+        let working = detail.items.map { $0.sets.filter { $0.kind == .working } }
+        #expect(working.map(\.count) == [3, 2])
+        #expect(working[0].allSatisfy { $0.target == SetTarget(reps: 5, weight: .kg(80)) })
+        #expect(working[1].allSatisfy { $0.target == SetTarget(repRange: 8...12) })
         #expect(detail.items.flatMap(\.sets).allSatisfy { $0.status == .planned })
+        // The squat's warm-up ramp comes first; the dumbbell bench has no load, so no warm-up set.
+        let ramp = detail.items[0].sets.prefix { $0.kind == .warmUp }
+        #expect(ramp.map(\.target.weight) == [.kg(20), .kg(40), .kg(55), .kg(67.5)])
+        #expect(detail.items[0].sets.map(\.position) == Array(0..<7))
+        #expect(WarmUpChecklist(note: detail.session.warmUpNote) == WarmUpChecklist(items: WarmUpRecipe.heavyChecklist))
         let entities = try await store.pendingOutbox().map(\.entity)
-        #expect(entities.filter { $0 == .session }.count == 1)
+        #expect(entities.filter { $0 == .session }.count == 2)  // inserted, then its warm-up note
         #expect(entities.filter { $0 == .sessionExercise }.count == 2)
-        #expect(entities.filter { $0 == .set }.count == 5)
+        // 5 sets and 4 warm-up sets inserted, then the squat's 3 working sets moved down for the ramp.
+        let setEntries: Int = entities.filter { $0 == .set }.count
+        #expect(setEntries == 12)
     }
 
     @Test func aSessionFromACoachsListHasItsExercisesSetsAndRepsAndNoTemplate() async throws {
@@ -80,7 +88,7 @@ import Testing
         let template = try await lowerA(store)
         let session = try await store.plans.createSession(from: template.id, on: Self.thursday, unit: .kg)
         let squat = try #require(try await detail(session.id, store).items.first)
-        #expect(squat.sets.map(\.target.weight) == Array(repeating: .kg(expected), count: 3))
+        #expect(squat.sets.filter { $0.kind == .working }.map(\.target.weight) == Array(repeating: .kg(expected), count: 3))
     }
 
     @Test(arguments: [
@@ -93,7 +101,7 @@ import Testing
         let template = try await lowerA(store)
         let session = try await store.plans.createSession(from: template.id, on: day, unit: .kg)
         let squat = try #require(try await detail(session.id, store).items.first)
-        #expect(squat.sets.map(\.target) == Array(repeating: SetTarget(reps: 5, weight: .kg(expected)), count: 3))
+        #expect(squat.sets.filter { $0.kind == .working }.map(\.target) == Array(repeating: SetTarget(reps: 5, weight: .kg(expected)), count: 3))
     }
 
     @Test func theIncreaseIsAStepThePlatesCanMake() async throws {
@@ -106,7 +114,7 @@ import Testing
         let template = try await lowerA(store)
         let session = try await store.plans.createSession(from: template.id, on: Self.thursday, unit: .kg)
         let squat = try #require(try await detail(session.id, store).items.first)
-        #expect(squat.sets.map(\.target.weight) == Array(repeating: .kg(110), count: 3))
+        #expect(squat.sets.filter { $0.kind == .working }.map(\.target.weight) == Array(repeating: .kg(110), count: 3))
     }
 
     @Test func aRemovedTemplateCannotPlanASession() async throws {
@@ -131,6 +139,35 @@ import Testing
         let item = try #require(try await detail(session.id, store).items.first)
         #expect(item.id == added.id)
         #expect(item.sets.map(\.target) == Array(repeating: SetTarget(reps: 5, weight: .kg(102.5)), count: 2))
+    }
+
+    @Test func swapExerciseKeepsTheLoggedSetsUnderTheNewExercise() async throws {
+        let store = try TestStore.make()
+        let session = try await store.loggedSquats(reps: [5, 5], weight: .kg(100))
+        let before = try #require(try await detail(session.id, store).items.first)
+
+        let swapped = try await store.plans.swapExercise(before.id, to: Fixtures.dumbbellBench)
+        let item = try #require(try await detail(session.id, store).items.first)
+        #expect(swapped.id == before.id)
+        #expect(item.id == before.id)
+        #expect(item.exercise.exerciseID == Fixtures.dumbbellBench.id)
+        #expect(item.exercise.displayName == Fixtures.dumbbellBench.name)
+        #expect(item.exercise.loadMode == .perHand)
+        #expect(item.exercise.position == before.exercise.position)
+        #expect(item.exercise.restSeconds == before.exercise.restSeconds)
+        #expect(item.sets == before.sets)
+        let entities = try await store.pendingOutbox().map(\.entity)
+        #expect(entities == [.sessionExercise])
+    }
+
+    @Test func swapExerciseToTheSameExerciseWritesNothing() async throws {
+        let store = try TestStore.make()
+        let session = try await store.loggedSquats(reps: [5], weight: .kg(100))
+        let item = try #require(try await detail(session.id, store).items.first)
+
+        _ = try await store.plans.swapExercise(item.id, to: Fixtures.squat)
+        let pending = try await store.pendingOutbox()
+        #expect(pending.isEmpty)
     }
 
     @Test func changeTemplateSwapsTheExercisesAndUndoPutsThemBack() async throws {

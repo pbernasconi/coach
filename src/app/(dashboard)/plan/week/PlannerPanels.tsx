@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { ArrowUp, Undo2, X } from 'lucide-react';
-import { Button, cn } from '@kobo/web';
+import { Button, ChatMarkdown, ChatStatusLine, ChatThought, cn } from '@kobo/web';
 import type { DraftEvent, PlannerWeek } from '@/lib/plan/planner-week';
 import { freeSlots } from '@/lib/plan/planner-app.mjs';
-import { clock, dayNum, hm, sportVar, weekday } from './plannerUi';
+import { clock, dayNum, daysToCome, hm, sportVar, weekday } from './plannerUi';
 
 export type Answers = {
   feel: string | null; hours: number | null; gym: number | null; hard: number | null; longDay: string | null; daysOff: string[]; away: string[]; busy: string[]; sick: string[]; notes: Record<string, string>; lock: string;
@@ -44,6 +44,72 @@ export function Segmented<T extends string | number | null>({ value, options, on
   );
 }
 
+/** What Coach is doing right now, in a few words. */
+function liveStep(data: PlannerWeek, changing: boolean): string {
+  const p = data.proposal;
+  if (p?.live?.step === 'fixing') return 'Fixing what broke your rules';
+  if (!p?.live) return 'Reading your calendar, sleep and last two weeks';
+  if (p.live.thought && !p.live.text) return 'Thinking about your week';
+  if (changing) return 'Changing the week';
+  if (!data.events.length) return 'Planning the week';
+  const next = daysToCome(data.weekStart, data.events);
+  return next ? `Writing ${next}` : 'Checking the week against your rules';
+}
+
+/** The panel while Coach drafts: what it sees in his week, what it decides, and why each session is there, as it writes. */
+export function LiveDraft({ data }: { data: PlannerWeek }) {
+  const p = data.proposal;
+  const note = p?.request.revise?.note ?? null;
+  const review = p?.live ? p.review : null;
+  const dates = note ? [] : [...new Set(data.events.map((e) => e.date))];
+  return (
+    <div className="flex flex-col gap-4 text-sm">
+      {note && <div className="self-end rounded-2xl rounded-br-sm bg-muted px-3 py-2">{note}</div>}
+      <ChatStatusLine>{liveStep(data, Boolean(note))}</ChatStatusLine>
+      {p?.live?.step === 'fixing' && p.live.problems.map((x, i) => (
+        <span key={i} className="text-amber-700 dark:text-amber-400">{x.replace(/^R\d+: /, '')}</span>
+      ))}
+      {p?.live?.thought && <ChatThought thinking={!p.live.text}>{p.live.thought}</ChatThought>}
+      {p?.live?.text && <ChatMarkdown streaming>{p.live.text}</ChatMarkdown>}
+      {!p?.live?.text && review?.reasoning.map((r, i) => <p key={i} className="leading-relaxed">{r}</p>)}
+      {review && review.decisions.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <Label>Decisions</Label>
+          {review.decisions.map((d, i) => <DecisionText key={i} d={d} />)}
+        </div>
+      )}
+      {dates.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <Label>The week</Label>
+          {dates.map((d) => (
+            <div key={d} className="grid grid-cols-[2.5rem_1fr] gap-x-2">
+              <span className="text-muted-foreground">{weekday(d)}</span>
+              <div className="flex flex-col gap-1">
+                {data.events.filter((e) => e.date === d).map((e) => (
+                  <div key={e.index} className="flex flex-col">
+                    <span className="font-medium">{e.title}{e.minutes ? <span className="font-normal text-muted-foreground"> · {hm(e.minutes)}</span> : null}</span>
+                    {e.why && <span className="text-muted-foreground">{e.why}</span>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DecisionText({ d }: { d: { title: string; why: string | null; tradeoff: string | null } }) {
+  return (
+    <div className="flex flex-col">
+      <span className="font-medium">{d.title}</span>
+      {d.why && <span className="text-muted-foreground">{d.why}</span>}
+      {d.tradeoff && <span className="text-muted-foreground">Trade-off: {d.tradeoff}</span>}
+    </div>
+  );
+}
+
 /** Why the week looks like this, the last change, quick asks, and the plan checks. */
 export function CoachPanel({ data, onAsk, onUndo, busy }: { data: PlannerWeek; onAsk: (note: string) => void; onUndo: () => void; busy: boolean }) {
   const p = data.proposal;
@@ -73,9 +139,7 @@ export function CoachPanel({ data, onAsk, onUndo, busy }: { data: PlannerWeek; o
       )}
       {!review && !p?.summary && (
         <p className="leading-relaxed text-muted-foreground">
-          {p?.status === 'requested' || p?.status === 'running'
-            ? 'Coach is drafting. Why the week looks the way it does shows here when it is ready.'
-            : 'Once Coach drafts the week, this is where it explains why: the reasoning, the trade-offs and what to watch. Then ask for changes below.'}
+          Once Coach drafts the week, this is where it explains why: the reasoning, the trade-offs and what to watch. Then ask for changes below.
         </p>
       )}
       {review?.headline && <p className="text-base font-semibold">{review.headline}</p>}
@@ -84,13 +148,7 @@ export function CoachPanel({ data, onAsk, onUndo, busy }: { data: PlannerWeek; o
       {review && review.decisions.length > 0 && (
         <div className="flex flex-col gap-2">
           <Label>Decisions</Label>
-          {review.decisions.map((d, i) => (
-            <div key={i} className="flex flex-col">
-              <span className="font-medium">{d.title}</span>
-              {d.why && <span className="text-muted-foreground">{d.why}</span>}
-              {d.tradeoff && <span className="text-muted-foreground">Trade-off: {d.tradeoff}</span>}
-            </div>
-          ))}
+          {review.decisions.map((d, i) => <DecisionText key={i} d={d} />)}
         </div>
       )}
       {review && review.watch.length > 0 && (

@@ -44,6 +44,8 @@ export { StatusPill, type StatusPillProps } from './components/feedback/StatusPi
 export { Meter, type MeterProps } from './components/display/Meter'
 export { clampFraction, meterTone } from './components/display/meterMath'
 export { MoneyDisplay, type MoneyDisplayProps } from './components/display/MoneyDisplay'
+export { TimeGridEvent, type EventColors, type TimeGridEventProps } from './components/display/TimeGridEvent'
+export { eventHeight, eventLanes, eventLaneStyle, eventTextLayout, type EventLane } from './components/display/timeGridMath'
 export { StatTile, statDelta, type StatDelta, type StatTileProps } from './components/display/StatTile'
 
 // Overlays

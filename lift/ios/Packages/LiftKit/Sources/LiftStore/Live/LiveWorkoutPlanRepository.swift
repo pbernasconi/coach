@@ -59,8 +59,9 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
                     note: item.note
                 )
             }
-            try SessionBuilder(store: store, db: db, stamp: stamp, gym: gym).append(slots, to: session)
-            return session
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+            try builder.append(slots, to: session)
+            return try builder.planWarmUp(session)
         }
     }
 
@@ -76,6 +77,22 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
                 throw AppError(.unknown, detail: "addExercise")
             }
             return added
+        }
+    }
+
+    public func swapExercise(_ id: UUID, to exercise: Exercise) async throws -> SessionExerciseRecord {
+        let store = store
+        return try await store.transaction { db, stamp in
+            guard var row = try SessionExerciseRecord.fetchOne(db, key: id), row.deletedAt == nil else {
+                throw AppError(.notFound, detail: "session exercise \(id)")
+            }
+            guard row.exerciseID != exercise.id else { return row }
+            row.exerciseID = exercise.id
+            row.displayName = exercise.name
+            row.loadMode = exercise.loadMode
+            row.equipment = exercise.equipment
+            row.nextTimeHint = nil
+            return try store.updateRow(row, at: stamp, db)
         }
     }
 
@@ -98,7 +115,9 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
             session.templateID = template.id
             session = try store.updateRow(session, at: stamp, db)
             let slots = try TemplateQueries.liveSlots(db, templateID: templateID).map(\.slot)
-            let added = try SessionBuilder(store: store, db: db, stamp: stamp, gym: gym).append(slots, to: session)
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+            let added = try builder.append(slots, to: session)
+            _ = try builder.planWarmUp(session)
             return TemplateChangeUndo(
                 sessionID: sessionID,
                 previousTitle: detail.session.title,

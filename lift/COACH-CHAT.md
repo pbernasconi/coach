@@ -69,8 +69,47 @@ request usually answers it:
   lines. Apply of a new gym lift starts plan-apply.yml, so Lift plans its session (exercises, sets, warm-up sets)
   right away; the hourly backstop catches a failed start.
 
+- The workout under way (2026-12-01). Paolo, mid-lift: "look at my workout and see how to round it out", and the chat
+  called the lift done (its logged sets already count it) and found no recording. Lift pushes the session and each
+  set as he logs it, so a session with `startedAt` and no `finishedAt` from the last 6 h is under way
+  (`live-workout.ts` reads it, `live-workout.mjs` writes it as text). It goes in the context as
+  `<workout_in_progress>`: start, training time without pauses, paused or running, last set logged (from
+  `workoutEvent`), the warm-up checklist, and each exercise's sets done/planned/skipped with reps × load, targets and
+  RPE. Its plan line reads IN PROGRESS (`planText`'s `liveId`). coach-chat.md "A workout in progress": answer from
+  its sets; additions to it are made in Lift, not on a card.
+
+- Which recording counts, and how it felt (2026-11-22). Paolo: "can you fix the long run Paris, you matched the
+  wrong one", and the chat said done workouts were locked. A workout's match is a guess by day and sport
+  (`matchWeek`); `training_plan_activities.matched_activity_id` now pins it (a Strava id wins over the guess, `none`
+  matches nothing). Card ops: `link { id, activity }` (also on a done or past workout, same week as the activity; the
+  workout it counted for lets go, a skipped one comes back), `unlink { id }`, `done { id }` (done without a recording,
+  setDone) and `feel { id, feel?, rpe?, comment? }` (workout_feedback, on its recording's item). `<plan>` starts last
+  Monday and `<activities>` lists every recording with the workout it counts for (`activitiesText`). Undo puts the
+  pins, status and feel back. Card tags: Linked, Unlinked, Done, Logged.
+
 - Two more tools: `show({ kind, ref })` puts a card under the text (workout, week, exercise, readiness, day; the
   server fills it, cards.ts) and `suggest_replies({ options })` adds up to 3 one-tap answers to a question.
+
+- Answer first (2026-11-04). Paolo asked "what happens if I skip a workout, short and long term, I keep missing
+  days" and twice got only "Pick one of the options below" with skip chips. The prompt now opens with "Answer what
+  he asked, first" (a question gets its answer in words; chips and cards are optional extras; never point at them;
+  a push-back means he was misread) and how skips and missed days work. The tool results after a card or question
+  cards ask for the answer, not a caption. If the reply still only points at its chips (`pointsAtChips`), chat.mjs
+  asks once more for the answer itself (`ANSWER_NUDGE`).
+
+- Do what he asked (2026-11-10, from a review of two weeks of chats). Paolo laid out his travel week (easy run Wed,
+  early run Thu, Erik's gym Fri, long run Sat, long MTB Sun) and the card added a hotel lift and physio to Sunday:
+  R12 (8–10 h, 2 h of lifting) sent the first card back and the model "fixed" the hours with sessions he hadn't asked
+  for, never adding the MTB ride he named. On 5 Nov he had to say "don't shorten Saturday" and "don't change
+  tomorrow's run" as each new card brought changes back. Now: the prompt's "Do what he asked" (every session he names
+  goes on the card, nothing else changes, what he keeps stays kept, a missed target is one line and an offer) and
+  "Your reply stands alone"; R12 only warns on a chat card and never sends it back; the bounce text says to keep his
+  request. A reply that refers to text he never saw ("as I described above", "the first version", `refersToHidden`)
+  is asked once to stand alone (`STANDALONE_NUDGE`). With no words after a card, the reply is the card's `why`, not a
+  working note ("Not useful; one more search."). A missed workout on a past day can be skipped or removed as well as
+  moved ("yesterday was a rest day", "can you remove it"). An unknown id comes back with the closest plan ids
+  (`nearIds`; 2026-10-30 it mistyped one id six times and no card showed). "Finding a place": search the web near
+  where his calendar says he is, before asking for the hotel.
 
 - Read tools (2026-11-01, `data-tools.mjs`, run by `data.ts`). The chat told Paolo "my data has no splits" about a
   run whose splits, laps and best efforts were stored, and asked him for the time. Now it reads them:
@@ -91,7 +130,7 @@ one of three kinds:
 | Kind | Who runs it | Tools |
 | --- | --- | --- |
 | card | chat.mjs, by name | `propose_changes`, `show`, `suggest_replies`, `ask_questions` |
-| read | Coach's server (`tools.ts`, `READ_RUNNERS`), side by side, 6 per answer | `get_activity`, `find_activities`, `get_bests`, `get_load`, `get_lift_templates`, `get_exercise_history` |
+| read | Coach's server (`tools.ts`, `READ_RUNNERS`), side by side, 6 per answer | `get_activity`, `find_activities`, `get_bests`, `get_load`, `get_lift_templates`, `get_exercise_history`, `get_plan`, `get_calendar`, `get_health`, `get_labs`, `get_dexa`, `get_goals` |
 | server | Anthropic | `web_search` (5 per answer, $0.01 each, counted in `ai_usage`), `web_fetch` (4 per answer, 20k tokens per page) |
 
 To add a tool: define it beside its feature (`data-tools.mjs`, `lift-tools.mjs`, `web-tools.mjs`), add it to
@@ -103,10 +142,24 @@ change card as a new `op` (changes.mjs checks it, writes.ts applies it and keeps
 - **The web.** A reply that searched or fetched ends with a "Sources:" line of the pages it cited. A long search
   stops with `pause_turn`; chat.mjs sends the message back as it is and the search goes on. Cited answers come split
   into text blocks at each citation: they are joined without a break, on the stream too.
+- **Context reads** (`context-tools.mjs`, `context-tools.ts`): the plan for up to 63 days and the calendar for up to
+  42, any dates (the context only has this week and the next); health days for up to 90 days (`health_samples`, one
+  HRV: Garmin RMSSD over Apple Watch SDNN, with the 60-day baselines); the labs (`loadLabs`); the DEXA scans
+  (`loadDexa`). Read tools get the request's time zone (`ReadContext`).
 - **Lift templates.** `{ op: "template", template, exercise, action?, sets?, reps?, rest?, weight?, note? }`
   changes one slot (update, add a library exercise, remove), checked against the templates in full
   (`loadLiftTemplates`); Apply pushes the templateExercise row through Lift sync (`applyTemplateChange`), then starts
   plan-apply.yml so every lift on the template that hasn't started is planned again. Undo pushes the old row back.
+- **Races, goals and week plans** (`goal-tools.mjs`, `goal-tools.ts`). `get_goals` reads Settings → Events and Settings
+  → Goals with their ids. `{ op: "event" }` adds, changes or removes a race or event day (the `events` table, as
+  Settings), `{ op: "goal" }` a milestone goal (`users.settings.goals`, through `saveGoals`), each with Undo.
+  `{ op: "plan_week", week, away?, busy?, sick?, daysOff?, hours?, gym?, hard?, longDay?, feel?, note? }` asks the
+  weekly planner for that week (this week to 7 ahead): Apply makes the plan request (or a new version of the open
+  draft) and runs the planner after the answer (the apply route's maxDuration is 300 s); Paolo accepts the draft on
+  Plan. Undo sets the draft aside, or brings back the version before.
+- **Reminders** (`reminder-tools.mjs`, `reminders.ts`). `{ op: "reminder", at: "YYYY-MM-DDTHH:MM", text }`, the
+  time on his clock (the request's zone), up to 30 days ahead. Apply adds it to `users.settings.reminders`; the iPhone
+  schedules it as a local notification (APP-API.md, "Reminders"). Undo takes it out, and the phone takes it off.
 
 The model never writes. The system prompt is coach-chat.md, coaching.md, check-in.md (skips by reason, a missed
 lift moves once) and plan-structure.md (cached).
@@ -217,7 +270,7 @@ A reply used to take 15–30 s with nothing on screen but the typing dots. Where
   request, at most every 10 minutes per server instance). A repair request reads the message's context from the
   cache too.
 - **Model.** Since 2026-10-27 the chat runs on Sonnet 5.5 (`MODEL` in chat.mjs): about 3 s to the first word where Opus
-  5.5 took about 7 (public benchmarks), at half the price per token. The planner stays on Opus 5.5.
+  5.5 took about 7 (public benchmarks), at half the price per token. The planner runs on it too (since 2026-12-13).
 - Each reply's `meta` keeps `prepMs`, `timing` (first thinking, first word, each request) and `latencyMs`, so the
   next change can be measured.
 
@@ -258,8 +311,11 @@ as thumbnails with a remove button (`ChatAttachmentStrip`) and upload at once; S
 The tab follows Ramp's assistant chat, in Coach's orange. No navigation title: a glass pill at the top right holds
 Settings (the Settings tab), past chats (a sheet; a tap reopens that chat, `POST /api/app/coach/threads/{id}`) and
 New chat (`POST /api/app/coach/threads`). An empty chat shows Coach's ring, "Hi Paolo," / "How can Coach help?" and
-three starter cards (`prompts` from the server, else the built-in ones). The composer is a glass capsule that opens
-into a card once there is a draft; Send is always there (grey, orange, or a stop square). Paolo's messages are warm
+three starter cards (`prompts` from the server, else the built-in ones). The composer matches the Claude app
+(2026-11-22): at rest a 52 pt capsule ("Type or hold to talk", round +, mic and Send), focused a card, both on the
+page gutter like the messages; warm off-white fill, bright 1 pt edge, soft shadow (Kobo `palette.composer`). Send is always there
+(washed-out orange, orange, or a stop square). The top bar has no backdrop: the conversation shows behind the pills
+and fades only near the status bar. Paolo's messages are warm
 grey bubbles; Coach's replies are plain text with a folded "Thought" row above (`thought`), cards under it (a
 `breakdown` card shows training time by sport), question cards on the latest reply (`questions`, sent back as one
 message of `title: answer` lines; quick replies show as a one-tap chip card), and thumbs and copy under every reply

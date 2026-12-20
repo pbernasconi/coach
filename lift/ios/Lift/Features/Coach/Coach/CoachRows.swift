@@ -58,7 +58,7 @@ struct CoachMessageRow: View {
 }
 
 /// Coach's reply: the folded Thought, the steps it took, the text with no bubble, its cards and proposal, the question
-/// cards (latest reply only), then the thumbs and copy.
+/// cards (latest reply only), then the thumbs and copy (latest reply, or once rated).
 private struct CoachReplyRow: View {
     let id: String
     let reply: CoachReply
@@ -111,14 +111,15 @@ private struct CoachReplyRow: View {
             if isLatest, !reply.questions.isEmpty {
                 ChatQuestions(reply.questions) { send(.questionsAnswered($0)) }
             } else if isLatest, !reply.quickReplies.isEmpty {
-                ChatQuestionCard(
-                    ChatQuestion(id: "quick-\(id)", title: "", kind: .single(options: reply.quickReplies))
-                ) { answer in
-                    if case .choices(let picked) = answer, let first = picked.first { send(.quickReplyTapped(first)) }
-                }
+                // Plain chips under the answer: a card with no title around them read as an empty form.
+                ChatQuickReplies(reply.quickReplies) { send(.quickReplyTapped($0)) }
             }
-            ChatFeedbackRow(rating: reply.feedback, copying: reply.text) {
-                send(.feedbackTapped(messageID: id, rating: $0))
+            // Thumbs and copy on the newest reply (and on one already rated), as on the web: a row under every
+            // reply made the thread busy.
+            if isLatest || reply.feedback != nil {
+                ChatFeedbackRow(rating: reply.feedback, copying: reply.text) {
+                    send(.feedbackTapped(messageID: id, rating: $0))
+                }
             }
         }
     }

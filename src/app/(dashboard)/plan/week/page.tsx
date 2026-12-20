@@ -3,8 +3,8 @@ import { ownerForSignedInUser } from '@/lib/owner';
 import { load } from '@/lib/safe';
 import SectionError from '@/components/SectionError';
 import { HOME_TZ } from '@/lib/calendar-sync/push.mjs';
-import { loadPlannerWeek } from '@/lib/plan/planner-week';
-import { addDays, mondayOf, todayIn } from '@/lib/plan/week.mjs';
+import { defaultWeekStart, loadPlannerWeek } from '@/lib/plan/planner-week';
+import { mondayOf, todayIn } from '@/lib/plan/week.mjs';
 import WeekPlanner from './WeekPlanner';
 
 export const metadata: Metadata = { title: 'Plan the week' };
@@ -16,14 +16,15 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The planning screen: one full-screen place to plan a week. Coach's draft on Paolo's calendar, with Last week,
- * Shape and Coach beside it, and one Accept. The Plan button in the navbar opens it (next week by default).
+ * Shape and Coach beside it, and one Accept. The Plan button in the navbar opens it (the
+ * nearest week with no accepted plan by default).
  */
 export default async function PlanWeekPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   const userId = await ownerForSignedInUser();
   if (!userId) return <p data-smoke="plan-week" className="text-sm text-muted-foreground">This account has no Coach data.</p>;
   const { week } = await searchParams;
   const today = todayIn(HOME_TZ);
-  const weekStart = week && DAY.test(week) ? mondayOf(week) : addDays(mondayOf(today), 7);
+  const weekStart = week && DAY.test(week) ? mondayOf(week) : await defaultWeekStart(userId, today);
   const data = await load('planning screen', () => loadPlannerWeek(userId, weekStart));
   if (!data.ok) {
     return (
