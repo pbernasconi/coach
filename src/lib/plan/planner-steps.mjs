@@ -37,7 +37,7 @@ export function freeWindows(calendar, date, { from = 6 * 60, to = 21 * 60, min =
 }
 
 const TRAVEL = /flight|fly(ing)? to|airport|✈|trip|travel|hotel|conference/i;
-const NOT_AWAY = /holiday|birthday|anniversary|day off|ooo|\bday$/i;
+const NOT_AWAY = /holiday|birthday|bday|anniversary|day off|ooo|\bday$/i;
 
 /**
  * Days Coach suggests as away, from the calendar: an all-day event (a city, a trip, a hold) or a flight, a trip or
@@ -45,10 +45,16 @@ const NOT_AWAY = /holiday|birthday|anniversary|day off|ooo|\bday$/i;
  * @param {{ date: string, allDay: boolean, title: string }[]} calendar
  * @param {string} monday
  * @param {string} today
+ * @param {{ days: { date: string, travel: boolean }[], zones: unknown[] }} [where] where he is each day (where.mjs):
+ *   when it knows the week has a trip, only the days with a flight are travelling. A day in New York or Zurich is a
+ *   day there, planned on its own clock, not a day without a gym.
  * @returns {string[]}
  */
-export function suggestAway(calendar, monday, today) {
+export function suggestAway(calendar, monday, today, where) {
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  if (where && (where.zones.length > 1 || where.days.some((d) => d.travel))) {
+    return week.filter((d) => d >= today && where.days.some((x) => x.date === d && x.travel));
+  }
   return week.filter(
     (d) => d >= today && calendar.some((c) => c.date === d && !NOT_AWAY.test(c.title) && (c.allDay || TRAVEL.test(c.title))),
   );
@@ -289,4 +295,48 @@ export function upcomingWeeks(today, count = PLAN_AHEAD) {
     const datesText = weekDates(monday);
     return { monday, label: i === 0 ? 'This week' : i === 1 ? 'Next week' : datesText, datesText };
   });
+}
+
+/** Monday 0 … Sunday 6. @param {string} day */
+const weekday = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
+
+/**
+ * The week the planner opens on when none is asked for: the nearest week Paolo has not accepted a plan for. This week
+ * counts until Friday; on Saturday and Sunday it is nearly over, so the nearest is next week. When every week is
+ * planned, next week.
+ * @param {string} today
+ * @param {Iterable<string>} accepted the Mondays of the weeks with an accepted plan
+ */
+export function defaultPlanWeek(today, accepted) {
+  const planned = new Set(accepted);
+  const weeks = upcomingWeeks(today);
+  return weeks.slice(weekday(today) >= 5 ? 1 : 0).find((w) => !planned.has(w.monday))?.monday ?? weeks[1].monday;
+}
+
+/**
+ * The planner is due (the orange dot on the navbar's Plan button): the week it opens on is this week, or it is next
+ * week and the weekend has come.
+ * @param {string} today
+ * @param {string} weekStart defaultPlanWeek's answer
+ */
+export function planDue(today, weekStart) {
+  const monday = addDays(today, -weekday(today));
+  return weekStart === monday || (weekStart === addDays(monday, 7) && weekday(today) >= 5);
+}
+
+/** When the weekend nudge goes out, on the clock of wherever Paolo is: Saturday from 10:00, Sunday from 17:00. */
+export const REMINDER_HOURS = { sat: 10, sun: 17 };
+
+/**
+ * The weekend nudge to plan next week: which one is due now, or null. Once a day on Saturday and Sunday, only while
+ * next week has no accepted plan. The notice's idempotency key (week + slot) sends each once.
+ * @param {{ date: string, hour: number, accepted: Iterable<string> }} now  the local date and hour where Paolo is
+ * @returns {{ weekStart: string, slot: 'sat' | 'sun' } | null}
+ */
+export function planReminder({ date, hour, accepted }) {
+  const d = weekday(date);
+  const slot = d === 5 ? 'sat' : d === 6 ? 'sun' : null;
+  if (!slot || hour < REMINDER_HOURS[slot]) return null;
+  const weekStart = addDays(date, 7 - d);
+  return new Set(accepted).has(weekStart) ? null : { weekStart, slot };
 }

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { sql } from '@/db';
 import { pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { mondayOf } from '@/lib/plan/week.mjs';
 import { moveWorkout, setDone, setSkipped, workoutDate } from '@/lib/plan/queries';
 import { addFromLibrary, createWorkout, duplicateWorkout, loadRange, removeWorkout, restoreWorkout, updateWorkout, type CalendarRange, type WorkoutInput } from '@/lib/plan/month';
@@ -39,7 +40,7 @@ function pushCalendar(userId: string, weeks: string[]) {
   after(async () => {
     for (const week of new Set(weeks)) {
       try {
-        await pushWeek(sql, userId, week);
+        await pushWeek(sql, userId, week, withActuals(userId));
       } catch (error) {
         console.error('Calendar push failed:', error);
       }

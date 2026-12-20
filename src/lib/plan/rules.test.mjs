@@ -4,7 +4,11 @@ import { checkProposal, checkRules, meetingsOf, sessionsFromPlan, sessionsFromRo
 
 // Week of Mon 2026-11-02 (block week 3, a full week).
 const W = '2026-11-02';
-const ev = (day, from, to, title, over = {}) => ({ title, start: `${day}T${from}:00`, end: `${day}T${to}:00`, ...over });
+// Runs and rides name a bank workout (R10), as the planner writes them.
+const ev = (day, from, to, title, over = {}) => ({
+  title, start: `${day}T${from}:00`, end: `${day}T${to}:00`,
+  ...(/^(run|ride)-/.test(over.workoutType ?? '') ? { workout: { bank: 'easy', level: 0 } } : {}), ...over,
+});
 const heavy = (day, from = '07:30', to = '08:30') => ev(day, from, to, '🏋️ Heavy barbell', { workoutType: 'strength-heavy', liftTemplate: 'Heavy barbell' });
 const upper = (day, from = '08:00', to = '08:45') => ev(day, from, to, '🏋️ Upper (dumbbells)', { workoutType: 'strength-dumbbell', liftTemplate: 'Upper (dumbbells)' });
 const easyRun = (day, from = '07:00', to = '07:20') => ev(day, from, to, '🏃 Easy run to the gym', { workoutType: 'run-easy' });
@@ -22,7 +26,7 @@ const good = () => ({
     threshold('2026-11-02'),
     easyRun('2026-11-03', '07:10', '07:30'), heavy('2026-11-03', '07:40', '08:40'),
     vo2Run('2026-11-04'),
-    ev('2026-11-05', '07:00', '07:45', '🚴 Zwift easy', { workoutType: 'ride-z2' }), upper('2026-11-05', '07:45', '08:30'),
+    ev('2026-11-05', '07:00', '07:30', '🚴 Zwift easy', { workoutType: 'ride-z2' }), upper('2026-11-05', '07:30', '08:30'),
     physio('2026-11-02', '08:15', '08:35'), physio('2026-11-07', '11:00', '11:25', 'B — Knee & hip'),
     longRide('2026-11-07'),
     longRun('2026-11-08'),
@@ -128,7 +132,7 @@ test('R7: a session on a day off fails; one on top of a meeting warns; Coach eve
         // 07:00–08:00 PST on Wed 4 Nov (UTC−8): on top of the VO2 run.
         { summary: 'Call', start: '2026-11-04T15:00:00.000Z', end: '2026-11-04T16:00:00.000Z', allDay: false, tz: 'America/Los_Angeles' },
         { summary: 'Threshold A', start: '2026-11-02T15:00:00.000Z', end: '2026-11-02T16:15:00.000Z', allDay: false, coach: true },
-        { summary: 'Holiday', start: '2026-11-05T00:00:00.000Z', end: '2026-11-06T00:00:00.000Z', allDay: true },
+        { summary: 'Mom visiting', start: '2026-11-05T00:00:00.000Z', end: '2026-11-06T00:00:00.000Z', allDay: true },
       ],
     }],
   };
@@ -136,6 +140,22 @@ test('R7: a session on a day off fails; one on top of a meeting warns; Coach eve
   const m = checkProposal(good(), { weekStart: W, context });
   assert.deepEqual(ids(m.issues), ['R7:warn']);
   assert.equal(m.issues[0].day, '2026-11-04');
+});
+
+test('R7: a holiday hold (Thanksgiving – no calls) allows one short easy session, no lift or hard session', () => {
+  const ctx = (start, end) => ({ calendarByWeek: [{ weekStart: W, events: [{ summary: 'Thanksgiving – no calls', start, end, allDay: true }] }] });
+  const plan = good();
+  const days = new Set(plan.events.map((e) => e.start.slice(0, 10)));
+  // Every day of good() that has a lift or a hard session fails when it is a holiday.
+  for (const day of days) {
+    const next = new Date(`${day}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
+    const r = checkProposal(plan, { weekStart: W, context: ctx(`${day}T00:00:00.000Z`, next.toISOString()) });
+    const heavy = plan.events.some((e) => e.start.startsWith(day) && /lift|barbell|threshold|vo2|tempo|interval/i.test(`${e.title} ${e.workoutType ?? ''}`));
+    if (heavy) assert.ok(r.issues.some((i) => i.id === 'R7' && i.level === 'fail' && i.day === day), day);
+  }
+  // A two-day hold covers both days (the end is the day after the last one).
+  const two = checkProposal(plan, { weekStart: W, context: ctx('2026-11-02T00:00:00.000Z', '2026-11-09T00:00:00.000Z') });
+  assert.ok(two.issues.filter((i) => i.id === 'R7').length >= 2);
 });
 
 test('R8: over the hours he has fails', () => {
@@ -168,6 +188,29 @@ test('R17: a check-in never plans a past day', () => {
   assert.equal(todayOf({ generatedAt: '2026-11-04T05:00:00.000Z', home: { tz: 'America/Los_Angeles' } }), '2026-11-03');
 });
 
+test('R17: a check-in never plans today\'s sessions that have already passed on the local clock', () => {
+  // 13:52 in Geneva on Mon 2 Nov (12:52 UTC): Monday's 07:00 ride has passed; Tuesday's run has not.
+  const context = { generatedAt: '2026-11-02T12:52:00.000Z', home: { tz: 'America/Los_Angeles' } };
+  const plan = good();
+  for (const e of plan.events) e.timeZone = 'Europe/Zurich';
+  const r = checkProposal(plan, { weekStart: W, request: { kind: 'checkin' }, context, today: '2026-11-02' });
+  const past = r.issues.filter((i) => i.id === 'R17');
+  assert.deepEqual([...new Set(past.map((i) => i.day))], ['2026-11-02']);
+  assert.match(past[0].message, /already passed/);
+});
+
+test('R12 on a check-in: the days left keep their share of 8 h, and the lifts reach 2 h', () => {
+  const short = { weekStart: W, events: [easyRun('2026-11-03', '07:10', '07:40'), heavy('2026-11-03', '07:40', '08:40')] };
+  const r = checkProposal(short, { weekStart: W, request: { kind: 'checkin' }, today: '2026-11-02' });
+  assert.ok(r.issues.some((i) => i.id === 'R12' && i.level === 'fail' && /days left/.test(i.message)));
+  assert.ok(r.issues.some((i) => i.id === 'R12' && /lifting/.test(i.message)));
+  // Late in the week it only warns.
+  const late = checkProposal({ weekStart: W, events: [longRun('2026-11-08')] }, { weekStart: W, request: { kind: 'checkin' }, today: '2026-11-07' });
+  assert.ok(late.issues.filter((i) => i.id === 'R12').every((i) => i.level === 'warn'));
+  // A full good week on a Monday check-in passes R12.
+  assert.ok(!checkProposal(good(), { weekStart: W, request: { kind: 'checkin' }, today: '2026-11-02' }).issues.some((i) => i.id === 'R12'));
+});
+
 test('a week in Coach (training_plan_activities rows) gets the same checks', () => {
   const rows = [
     { scheduled_date: '2026-11-03', start_time: '07:00', end_time: '07:20', duration: 20, title: 'Easy run', activity_type: 'run', workout_type: 'run-easy' },
@@ -177,10 +220,106 @@ test('a week in Coach (training_plan_activities rows) gets the same checks', () 
   const s = sessionsFromRows(rows);
   assert.equal(s.length, 2);
   const r = checkRules(s, { weekStart: W });
-  assert.deepEqual(ids(r).sort(), ['R1:fail', 'R4:warn', 'R6:fail', 'R9:warn']);
+  assert.deepEqual(ids(r).sort(), ['R1:fail', 'R12:fail', 'R12:fail', 'R4:warn', 'R6:fail', 'R9:warn'].sort());
+});
+
+test('R12: under 8 h or under 2 h of lifting fails; a floor week, fewer hours asked or a check-in is exempt', () => {
+  const short = good();
+  short.events = short.events.filter((e) => e.workoutType !== 'ride-long');
+  const r = checkProposal(short, { weekStart: W }).issues.filter((i) => i.id === 'R12');
+  assert.deepEqual(ids(r), ['R12:fail']);
+  assert.match(r[0].message, /7\.5 h of training/);
+  const thin = good();
+  thin.events = thin.events.map((e) => (e.liftTemplate === 'Upper (dumbbells)' ? upper('2026-11-05', '07:30', '08:10') : e));
+  const lift = checkProposal(thin, { weekStart: W }).issues.filter((i) => i.id === 'R12');
+  assert.deepEqual(ids(lift), ['R12:fail']);
+  assert.match(lift[0].message, /1\.7 h of lifting/);
+  assert.ok(!ids(checkProposal({ ...short, title: 'Floor week' }, { weekStart: W }).issues).includes('R12:fail'));
+  assert.ok(!ids(checkProposal(short, { weekStart: W, request: { hours: 6 } }).issues).includes('R12:fail'));
+  assert.ok(!ids(checkProposal(short, { weekStart: W, request: { kind: 'checkin' } }).issues).includes('R12:fail'));
+  const big = good();
+  big.events.push(ev('2026-11-06', '07:00', '08:30', '🚴 Zwift Z2', { workoutType: 'ride-z2' }));
+  assert.deepEqual(ids(checkProposal(big, { weekStart: W }).issues.filter((i) => i.id === 'R12')), ['R12:warn']);
+});
+
+test('R13: with the body clock 4 h+ behind, a hard session fails and an early one warns; midday is fine', () => {
+  const where = [...Array(7)].map((_, i) => ({ date: `2026-11-0${2 + i}`, tz: 'America/Los_Angeles', short: 'SF', home: true, lagH: 0 }));
+  where[0] = { ...where[0], lagH: 6 };
+  where[1] = { ...where[1], lagH: 5 };
+  const ctx = { where };
+  const r = checkProposal(good(), { weekStart: W, context: ctx }).issues.filter((i) => i.id === 'R13');
+  // Monday's threshold ride (hard) and 08:15 physio (early), and Tuesday's 07:10 easy run and 07:40 lift (early).
+  assert.deepEqual(r.map((i) => `${i.level}:${i.day}`).sort(), ['fail:2026-11-02', 'warn:2026-11-02', 'warn:2026-11-03', 'warn:2026-11-03']);
+  assert.match(r[0].message, /about 6 h behind/);
+  const noon = good();
+  noon.events = noon.events.filter((e) => !String(e.start).startsWith('2026-11-02') && !String(e.start).startsWith('2026-11-03'));
+  noon.events.push(easyRun('2026-11-03', '12:00', '12:40'));
+  assert.deepEqual(checkProposal(noon, { weekStart: W, context: ctx }).issues.filter((i) => i.id === 'R13'), []);
+});
+
+test('R14: away from home, a run before sunrise or after dark warns', () => {
+  const where = [...Array(7)].map((_, i) => ({ date: `2026-11-0${2 + i}`, tz: 'Europe/Zurich', short: 'Zurich', home: false, lagH: 0 }));
+  const weather = where.map((d) => ({ date: d.date, sunrise: '07:25', sunset: '16:52' }));
+  const tz = (e) => ({ ...e, timeZone: 'Europe/Zurich' });
+  const plan = { ...good(), events: good().events.map(tz) };
+  const r = checkProposal(plan, { weekStart: W, context: { where, weather } }).issues.filter((i) => i.id === 'R14');
+  // The 07:00 VO2 run (Wed) and the 07:10 easy run (Tue) start in the dark; the 08:00 long run is fine.
+  assert.deepEqual(r.map((i) => i.day).sort(), ['2026-11-03', '2026-11-04']);
+  assert.match(r[0].message, /before sunrise \(07:25\)/);
+  const home = where.map((d) => ({ ...d, tz: 'America/Los_Angeles', home: true }));
+  assert.deepEqual(checkProposal(good(), { weekStart: W, context: { where: home, weather } }).issues.filter((i) => i.id === 'R14'), []);
 });
 
 test('sessions keep the plan as written, before the import stacks the day', () => {
   const s = sessionsFromPlan({ events: [heavy('2026-11-03', '17:30', '18:30'), { title: 'Rest day', start: '2026-11-06' }] });
   assert.deepEqual(s.map((x) => [x.start, x.end, x.minutes]), [[1050, 1110, 60]]);
+});
+
+test('R10: a run or ride without a bank workout or steps fails; with either it passes', () => {
+  const ride = ev('2026-11-06', '11:45', '12:30', '🚴 Easy Zwift ride + sprints', { workoutType: 'ride-z2', workout: undefined, description: 'Z2 spin, then 6 × 6–8 s sprints.' });
+  const plan = { ...good(), rest: [], events: [...good().events, ride] };
+  const r10 = checkProposal(plan, { weekStart: W }).issues.filter((i) => i.id === 'R10');
+  assert.equal(r10.length, 1);
+  assert.equal(r10[0].level, 'fail');
+  assert.equal(r10[0].day, '2026-11-06');
+  assert.match(r10[0].message, /"bank": "easy"/);
+  const fixed = { ...plan, events: [...good().events, { ...ride, workout: { bank: 'easy', level: 0, reps: 6 } }] };
+  assert.deepEqual(checkProposal(fixed, { weekStart: W }).issues.filter((i) => i.id === 'R10'), []);
+  // Strength, physio and walks need no workout.
+  const lift = { ...good(), events: [heavy('2026-11-03'), ev('2026-11-04', '12:00', '12:30', '🚶 Walk', { workoutType: 'walk' })] };
+  assert.deepEqual(checkProposal(lift, { weekStart: W }).issues.filter((i) => i.id === 'R10'), []);
+});
+
+test('R11: sessions on the clock of where he is, never on a flight or just off one', () => {
+  const where = [
+    { date: '2026-11-12', tz: 'America/New_York', short: 'NYC', label: 'New York, US' },
+    { date: '2026-11-13', tz: 'Europe/Zurich', short: 'Zürich', label: 'Zürich, CH' },
+  ];
+  const context = {
+    home: { tz: 'America/Los_Angeles' },
+    where,
+    calendarByWeek: [{ weekStart: '2026-11-09', events: [{ summary: 'Flight to Geneva (UA 956)', start: '2026-11-12T22:35:00Z', end: '2026-11-13T06:25:00Z', allDay: false }] }],
+  };
+  const issues = (events) => checkRules(sessionsFromPlan({ events }), { weekStart: '2026-11-09', context }).filter((i) => i.id === 'R11');
+  // 07:00 in New York on Thursday, 17:30 in Zurich on Friday: fine.
+  assert.deepEqual(issues([
+    { title: '🏃 Easy run', start: '2026-11-12T07:00:00', end: '2026-11-12T07:45:00', timeZone: 'America/New_York', workoutType: 'run-easy' },
+    { title: '🩹 Physio A', start: '2026-11-13T17:30:00', end: '2026-11-13T18:00:00', timeZone: 'Europe/Zurich' },
+  ]), []);
+  // On the San Francisco clock on a Zurich day: sent back.
+  assert.equal(issues([{ title: '🏃 Run', start: '2026-11-13T17:30:00', end: '2026-11-13T18:00:00', workoutType: 'run-easy' }])[0].level, 'fail');
+  // Friday 07:00 in Zurich is 06:00 UTC: still on the plane.
+  assert.match(issues([{ title: '🏃 Run', start: '2026-11-13T07:00:00', end: '2026-11-13T07:30:00', timeZone: 'Europe/Zurich', workoutType: 'run-easy' }])[0].message, /during Flight/);
+  // 09:00 in Zurich, an hour and a half after landing: a warning.
+  assert.match(issues([{ title: '🏃 Run', start: '2026-11-13T09:00:00', end: '2026-11-13T09:30:00', timeZone: 'Europe/Zurich', workoutType: 'run-easy' }])[0].message, /after landing/);
+  // 04:30 in New York is outside normal hours.
+  assert.equal(issues([{ title: '🏃 Run', start: '2026-11-12T04:30:00', end: '2026-11-12T05:00:00', timeZone: 'America/New_York', workoutType: 'run-easy' }])[0].level, 'warn');
+});
+
+test('R1 and R2 only warn on a day Paolo arranged himself', () => {
+  const p = good();
+  p.events[1] = easyRun('2026-11-03', '17:00', '17:20');
+  const opts = { weekStart: W, request: { kind: 'weekly', hours: 10, gym: 2, daysOff: ['2026-11-06'] } };
+  assert.deepEqual(ids(checkProposal(p, opts).issues), ['R1:fail', 'R2:fail']);
+  assert.deepEqual(ids(checkProposal({ ...p, placedDays: ['2026-11-03'] }, opts).issues), ['R1:warn', 'R2:warn']);
 });

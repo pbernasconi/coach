@@ -2,9 +2,11 @@
 // remove it, and the "what changed, what you gave up" line between two versions. Pure, so node --test can run it
 // (draft.test.mjs); proposals.ts stores the result.
 
+import { placedDaysOf, stackDays } from './day-blocks.mjs';
 import { addDays } from './week.mjs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const HOME_TZ = 'America/Los_Angeles';
 const TIME = /^\d{2}:\d{2}$/;
 
 /** @param {string} s "YYYY-MM-DDTHH:MM[:SS]" → minutes since midnight */
@@ -25,12 +27,14 @@ export function lengthOf(e) {
 
 /**
  * One change to the plan JSON's events, or { error }. `op` is one of:
- * - { kind: 'move', index, date, time }  the session starts on `date` at `time` (HH:MM), same length
+ * - { kind: 'move', index, date, time, timeZone? }  the session starts on `date` at `time` (HH:MM) on the clock of
+ *   `timeZone` (that day's zone; none or home = no zone on the event), same length.
+ *   Its old and new day join `placedDays`: from then on the import leaves their times alone (day-blocks.mjs)
  * - { kind: 'length', index, minutes }   the session lasts `minutes` (10 to 360), same start
  * - { kind: 'remove', index }            the session goes
  * The plan's other fields stay as they are.
  * @param {any} plan
- * @param {{ kind: string, index: number, date?: string, time?: string, minutes?: number }} op
+ * @param {{ kind: string, index: number, date?: string, time?: string, minutes?: number, timeZone?: string }} op
  * @returns {{ plan: any } | { error: string }}
  */
 export function editPlan(plan, op) {
@@ -52,8 +56,18 @@ export function editPlan(plan, op) {
     const start = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
     const len = lengthOf(e) ?? 60;
     if (start < 4 * 60 || start + len > 23 * 60 + 59) return { error: 'Pick a time between 4:00 and the end of the day.' };
+    // The other sessions of both days stay where the screen shows them, which is their stacked time.
+    const placed = placedDaysOf(plan);
+    const days = [String(e?.start ?? '').slice(0, 10), date];
+    stackDays(events, placed).events.forEach((s, k) => {
+      if (days.includes(String(s?.start ?? '').slice(0, 10))) next[k] = s;
+    });
     next[i] = { ...e, start: at(date, start), end: at(date, start + len) };
-    return { plan: { ...plan, events: next } };
+    if (typeof op.timeZone === 'string') {
+      if (op.timeZone && op.timeZone !== HOME_TZ) next[i].timeZone = op.timeZone;
+      else delete next[i].timeZone;
+    }
+    return { plan: { ...plan, events: next, placedDays: [...new Set([...placed, ...days])].sort() } };
   }
   if (op.kind === 'length') {
     const m = Number(op.minutes);

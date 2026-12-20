@@ -61,6 +61,14 @@ public protocol SessionRepository: Sendable {
     /// Saves what was written for the whole session. The note is trimmed; an empty one clears it.
     func saveNote(sessionID: UUID, note: String?) async throws -> SessionRecord
 
+    /// Saves the warm-up note: the warm-up checklist as `WarmUpChecklist.note` keeps it. An empty one clears it.
+    func saveWarmUpNote(sessionID: UUID, note: String?) async throws -> SessionRecord
+
+    /// Plans the warm-up (`WarmUpRecipe`) of a session that never had one: warm-up sets before the working sets and the
+    /// checklist in the warm-up note. Nothing changes once the session has a warm-up note or a warm-up set, has a
+    /// logged set, or is finished. Loads round to what `gym` can make.
+    func planWarmUp(sessionID: UUID, gym: GymSetup) async throws
+
     /// Saves what was written about one exercise of a session. The note is trimmed; an empty one clears it.
     func saveExerciseNote(id: UUID, note: String?) async throws -> SessionExerciseRecord
 
@@ -84,4 +92,10 @@ public protocol SessionRepository: Sendable {
 
     /// Puts a rescheduled session back on its previous day and clears any tombstone.
     func undo(_ change: RescheduleUndo) async throws
+
+    /// The kg/lb switch: every live, unfinished session on or after `day` that is not in `unit` moves to it. Its sets
+    /// not yet logged or skipped are converted and rounded to loads `gym` can make; logged and skipped sets keep the unit
+    /// they were logged in. One transaction. Returns how many sessions changed.
+    @discardableResult
+    func switchOpenSessions(to unit: WeightUnit, from day: LocalDay, gym: GymSetup) async throws -> Int
 }

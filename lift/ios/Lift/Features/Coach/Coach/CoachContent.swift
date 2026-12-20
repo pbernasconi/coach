@@ -62,12 +62,13 @@ struct CoachContent: View {
             } footer: {
                 switch state.phase {
                 case .idle: EmptyView()
-                case .waiting: ChatTypingIndicator(verbatim: String(localized: "Reading your week"))
+                case .waiting: ChatTypingIndicator(verbatim: String(localized: "Thinking"))
                 case .answering(let progress): CoachLiveReply(progress: progress)
                 case .failed(let reason): ChatErrorRow(verbatim: reason) { send(.retryTapped) }
                 }
             }
             .timestamps(\.sentAt)
+            .followsLatest(on: state.sentCount)
             .onTranscriptTap { isComposing = false }
         }
     }
@@ -89,7 +90,9 @@ struct CoachCanvas: ViewModifier {
 }
 
 /// The floating top bar: no title; a round glass X at the leading edge (back to the tab before Coach), and one glass
-/// pill at the trailing edge with past chats and a new chat.
+/// pill at the trailing edge with past chats and a new chat. Nothing solid sits behind it: as in the Claude app, the
+/// conversation scrolls up behind the pills and only fades and blurs away near the status bar (the transcript's soft
+/// top edge, Kobo's default).
 private struct CoachTopBar: View {
     let onClose: () -> Void
     let send: (CoachAction) -> Void
@@ -141,8 +144,8 @@ private struct CoachComposerBar: View {
                 canAdd: state.attachments.count < CoachState.attachmentLimit
             )
         )
+        .restingPrompt("Type or hold to talk")
         .focused(by: isComposing)
-        .restsAsCard()
         .backdrop(isEmpty ? nil : CoachCanvas.color(theme.palette, colorScheme))
     }
 }

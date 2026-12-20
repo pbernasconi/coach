@@ -6,10 +6,8 @@ import { usePathname } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import PlanWeekMenu from '@/components/plan/PlanWeekMenu';
-import { addDays, mondayOf, todayIn } from '@/lib/plan/week.mjs';
-
-/** Paolo's home zone (the planner's; calendar-sync/push.mjs is server-only). */
-const HOME_TZ = 'America/Los_Angeles';
+import { addDays } from '@/lib/plan/week.mjs';
+import { planButtonAction } from './planWeekActions';
 
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
 
@@ -21,31 +19,20 @@ function label(monday: string) {
     : `${fmt(monday, { month: 'short', day: 'numeric' })} – ${fmt(end, { month: 'short', day: 'numeric' })}`;
 }
 
-/** Sunday from 6 pm to Monday noon in Paolo's time zone: when next week is due to be planned. */
-function due(now: Date) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone: HOME_TZ, weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
-      .formatToParts(now).map((p) => [p.type, p.value]),
-  );
-  const h = Number(parts.hour);
-  return (parts.weekday === 'Sun' && h >= 18) || (parts.weekday === 'Mon' && h < 12);
-}
-
 /**
- * The way into weekly planning: a small "Plan <next week>" pill in the navbar that opens the planning screen
- * (/plan/week), and a chevron beside it with every week that can be planned (this week and the seven after it). An
- * orange dot shows from Sunday 6 pm, when the weekend has synced and the week is due.
+ * The way into weekly planning: a small "Plan <week>" pill in the navbar that opens the planning screen (/plan/week)
+ * on the nearest week with no accepted plan, and a chevron beside it with every week that can be planned (this week
+ * and the seven after it). An orange dot shows when that week is due: it is this week, or next week at the weekend.
+ * The server answers (planWeekActions.ts) on every page change, so an accept updates it.
  */
 export default function PlanWeekButton() {
   const pathname = usePathname();
-  // Computed after mount: the server's clock and zone may differ from the browser's.
+  // The server's answer, after mount and on every page change.
   const [state, setState] = useState<{ week: string; due: boolean; today: string } | null>(null);
   useEffect(() => {
-    const now = new Date();
-    const today = todayIn(HOME_TZ, now);
-    // On Monday morning "next week" is the week that just started.
-    const week = due(now) && fmt(today, { weekday: 'short' }) === 'Mon' ? mondayOf(today) : addDays(mondayOf(today), 7);
-    setState({ week, due: due(now), today });
+    let live = true;
+    planButtonAction().then((s) => { if (live && s) setState(s); }).catch(() => {});
+    return () => { live = false; };
   }, [pathname]);
   if (!state) return <span className="hidden h-8 w-28 md:block" />;
   const on = pathname.startsWith('/plan/week');

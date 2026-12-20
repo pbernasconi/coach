@@ -9,6 +9,7 @@
 import { after } from 'next/server';
 import { sql } from '@/db';
 import { pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { handlePush } from '@/lib/lift-sync/sync.mjs';
 import type { ValidChange } from '@/lib/lift-sync/contract.mjs';
 import { withTiming } from '@/lib/request-timing';
@@ -30,7 +31,7 @@ async function followInPlan(applied: ValidChange[]) {
         const weeks = new Set(moves.filter((m) => m.userId === userId).flatMap((m) => [mondayOf(m.from), mondayOf(m.to)]));
         for (const week of weeks) {
           try {
-            await pushWeek(sql, userId, week);
+            await pushWeek(sql, userId, week, withActuals(userId));
           } catch (error) {
             console.error('Calendar push failed:', error);
           }

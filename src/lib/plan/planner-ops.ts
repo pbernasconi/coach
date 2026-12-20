@@ -7,15 +7,18 @@
 import { after } from 'next/server';
 import { sql } from '@/db';
 import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { cleanRequest } from '@/lib/plan/proposal.mjs';
 import {
   acceptProposal, createRequest, dispatchWorkflow, editDraft, rejectProposal, reviseRequest, undoRevision, weekProposal, type PlanRequest,
 } from '@/lib/plan/proposals';
 import { plannerReady, runPlanner } from '@/lib/planner/run';
 import { mondayOf, todayIn } from '@/lib/plan/week.mjs';
+import { loadWeekView } from '@/lib/plan/planning-context';
+import { zoneOf } from '@/lib/plan/where.mjs';
 
 export type OpResult = { ok: true } | { error: string };
-export type EditOp = { kind: 'move' | 'length' | 'remove'; index: number; date?: string; time?: string; minutes?: number };
+export type EditOp = { kind: 'move' | 'length' | 'remove'; index: number; date?: string; time?: string; minutes?: number; timeZone?: string };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Words for the version list when Paolo redraws with new answers. */
@@ -46,7 +49,9 @@ export async function draftWeek(userId: string, weekStart: string, input: Record
   if (!ready.ready) return { error: ready.reason };
   const open = await weekProposal(userId, monday);
   if (open && (open.status === 'requested' || open.status === 'running')) return { error: 'Coach is already drafting this week.' };
-  const kind = open?.request.kind ?? (monday <= mondayOf(todayIn(HOME_TZ)) ? 'checkin' : 'weekly');
+  // A week that has started is a check-in, whatever the last request was: the Sunday plan is 'weekly', and a redraw
+  // of it on Monday afternoon must not put sessions on the morning that has passed.
+  const kind = monday <= mondayOf(todayIn(HOME_TZ)) ? 'checkin' : 'weekly';
   const clean = cleanRequest({ ...(input ?? {}), weekStart: monday, kind }) as { value?: PlanRequest; error?: string };
   if (!clean.value) return { error: clean.error ?? 'Those answers are not valid.' };
   let id: string;
@@ -80,7 +85,12 @@ export async function undoDraft(userId: string, id: string): Promise<OpResult> {
 
 /** Move, shorten or remove one session of the draft. */
 export async function editDraftSession(userId: string, id: string, op: EditOp): Promise<OpResult> {
-  const r = await editDraft(userId, String(id), op);
+  // A moved session takes the zone of the day it lands on: the time Paolo dropped it at is that day's local time.
+  const date = String(op?.date ?? '');
+  const zone = op?.kind === 'move' && DAY.test(date)
+    ? zoneOf((await loadWeekView(userId, mondayOf(date)).catch(() => null))?.where.days ?? [], date, HOME_TZ)
+    : undefined;
+  const r = await editDraft(userId, String(id), { ...op, timeZone: zone });
   return 'error' in r ? r : { ok: true };
 }
 
@@ -93,7 +103,7 @@ export async function acceptDraft(userId: string, id: string): Promise<{ weekSta
   if ('error' in r) return { error: r.error };
   after(async () => {
     try {
-      await pushWeek(sql, userId, r.weekStart);
+      await pushWeek(sql, userId, r.weekStart, withActuals(userId));
     } catch (error) {
       console.error('Calendar push after accept failed:', error);
     }
