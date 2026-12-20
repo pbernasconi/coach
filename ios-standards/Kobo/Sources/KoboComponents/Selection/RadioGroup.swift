@@ -55,7 +55,7 @@ public struct RadioGroup<Value: Hashable & Sendable>: View {
         @State private var day = "focus"
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     ListSection("Default timer", footer: "Applies to new tasks.") {
                         RadioGroup("Default timer", options: SelectionSamples.timerPresets, selection: $timer)

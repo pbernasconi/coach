@@ -26,7 +26,7 @@ struct LiftSessionSkeleton: View {
 #if DEBUG
     private struct LiftSessionSkeletonPreview: View {
         var body: some View {
-            ScrollView { LiftSessionSkeleton().pageColumn().padding(.top, Space.sm) }
+            KoboScrollView { LiftSessionSkeleton().pageColumn().padding(.top, Space.sm) }
                 .screenCanvas()
                 .koboTheme(.lift)
         }

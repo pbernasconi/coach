@@ -12,7 +12,7 @@ struct TodayContent: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            KoboScrollView {
                 AppResourcePage(state.health, onRetry: { send(.retryTapped) }, onConnect: { send(.connectTapped) }) {
                     health in
                     TodaySections(today: state.today.content.value, health: health, range: state.range, send: send)

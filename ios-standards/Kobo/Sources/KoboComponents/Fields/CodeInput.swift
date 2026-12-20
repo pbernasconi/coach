@@ -156,7 +156,7 @@ enum CodeInputMetrics {
         @State private var invite = ""
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.xxl) {
                     CodeInput("Verification code", code: $code)
                     CodeInput("PIN", code: $pin, length: 4, mode: .pin)

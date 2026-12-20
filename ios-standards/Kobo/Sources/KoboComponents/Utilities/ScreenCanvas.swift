@@ -14,7 +14,7 @@ public enum ScreenCanvas: Sendable, Equatable, CaseIterable {
 extension View {
     /// Paints the screen behind this view with a theme fill, edge to edge under the bars.
     ///
-    ///     ScrollView { … }.screenCanvas()
+    ///     KoboScrollView { … }.screenCanvas()
     public func screenCanvas(_ canvas: ScreenCanvas = .canvas) -> some View {
         modifier(ScreenCanvasModifier(canvas: canvas))
     }

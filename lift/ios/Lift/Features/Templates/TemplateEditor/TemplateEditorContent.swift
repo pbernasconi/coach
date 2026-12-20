@@ -9,7 +9,7 @@ struct TemplateEditorContent: View {
     let send: (TemplateEditorAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 switch state.template {
                 case .loading:

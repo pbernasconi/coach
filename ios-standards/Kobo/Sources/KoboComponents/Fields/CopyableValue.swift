@@ -115,7 +115,7 @@ public struct CopyableValue: View {
         @Environment(\.koboTheme) private var theme
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) {
                     CopyableValue("Member number", value: "0042 7781 3390", what: "member number")
                     CopyableValue(

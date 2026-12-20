@@ -12,7 +12,7 @@ struct LiftOverviewContent: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            KoboScrollView {
                 AppResourcePage(state.overview, onRetry: { send(.retryTapped) }, onConnect: { send(.connectTapped) }) {
                     overview in
                     LiftOverviewSections(overview: overview, state: state, send: send)

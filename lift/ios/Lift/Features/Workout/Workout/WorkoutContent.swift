@@ -32,7 +32,7 @@ struct WorkoutContent: View {
     }
 
     private func page(_ proxy: ScrollViewProxy) -> some View {
-        ScrollView {
+        KoboScrollView {
             switch state.workout {
             case .loading:
                 LoadingState()

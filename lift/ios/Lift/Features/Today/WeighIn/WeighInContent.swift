@@ -11,7 +11,7 @@ struct WeighInContent: View {
     let send: (WeighInAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             AppResourcePage(
                 state.weighIn,
                 onRetry: { send(.retryTapped) },

@@ -150,7 +150,7 @@ private struct ThemePickerTile: View {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.xxl) {
                     ThemePicker(appearance: $appearance, themes: themes, selection: $brand)
                     ThemePicker(appearance: $appearance)

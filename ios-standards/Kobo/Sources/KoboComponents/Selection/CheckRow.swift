@@ -138,7 +138,7 @@ extension CheckRow where Leading == EmptyView {
         @State private var owned: Set<String> = ["wifi", "desk"]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ListSection("Must-haves", footer: "We only suggest stays that have them.") {
                     CheckRow("All amenities", state: allOwned)
                     ForEach(SelectionSamples.amenities) { option in

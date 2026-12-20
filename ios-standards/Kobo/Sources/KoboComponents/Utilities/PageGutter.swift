@@ -11,7 +11,7 @@ extension EnvironmentValues {
 extension View {
     /// Pads the view horizontally by the page gutter and tells its rows they sit inside it (`insidePageGutter`).
     ///
-    ///     ScrollView { VStack { … }.pageGutter() }
+    ///     KoboScrollView { VStack { … }.pageGutter() }
     public func pageGutter(_ inset: CGFloat = Space.gutter) -> some View {
         padding(.horizontal, inset).environment(\.insidePageGutter, true)
     }
@@ -19,7 +19,7 @@ extension View {
     /// The page column: the content padded by the page gutter (`pageGutter()`), laid out from the leading edge and
     /// capped at the readable width on a wide window. Put it on the root stack of a scrolling page.
     ///
-    ///     ScrollView { VStack(alignment: .leading) { … }.pageColumn() }
+    ///     KoboScrollView { VStack(alignment: .leading) { … }.pageColumn() }
     public func pageColumn(_ width: CGFloat = ReadableWidth.content) -> some View {
         pageGutter().frame(maxWidth: .infinity, alignment: .leading).readableWidth(width)
     }

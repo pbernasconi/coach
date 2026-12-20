@@ -11,7 +11,7 @@ struct LiftSessionExercisePage: View {
     let send: (LiftSessionAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             if let exercise {
                 VStack(alignment: .leading, spacing: Space.section) {
                     LiftExerciseHeader(exercise: exercise, media: state.media[exercise.id])

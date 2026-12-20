@@ -83,7 +83,7 @@ public struct OutcomeScaffold<Extra: View>: View {
     }
 
     public var body: some View {
-        ScrollView { column }
+        KoboScrollView { column }
             .scrollBounceBehavior(.basedOnSize)
             .background(theme.palette.canvas)
             .pinnedFooter(style: .material, isPresented: phase != .loading) {

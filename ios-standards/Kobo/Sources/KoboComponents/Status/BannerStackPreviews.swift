@@ -21,7 +21,7 @@ import SwiftUI
         @State private var isOffline = true
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.md) {
                     Toggle("Offline", isOn: $isOffline)
                     Button("Reset banners") { banners = PreviewBanner.allCases }

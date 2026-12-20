@@ -13,7 +13,7 @@ struct ActionSheetContent: View {
     let select: (ActionSheetItem) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.xs) {
                 if title != nil || message != nil { heading }
                 let groups = ActionSheetRules.grouped(items) { $0.role }

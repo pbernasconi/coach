@@ -8,7 +8,7 @@ struct CatalogDetailContent: View {
     let send: (CatalogDetailAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             switch state.entry {
             case .loading:
                 LoadingState()

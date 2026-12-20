@@ -182,7 +182,7 @@ extension ChoiceCard where Illustration == EmptyView {
         @State private var addDayTrip = true
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: Space.md) {
                     ChoiceCard(
                         "Relaxed",

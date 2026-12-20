@@ -80,7 +80,7 @@ public struct LoadMoreFooter: View {
         @State private var model = LoadMoreFooterModel(loadedCount: 20, totalCount: 54)
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(spacing: 0) {
                     LoadMoreFooter(model) { model = model.loadStarted() }
                     HStack {

@@ -16,7 +16,7 @@ struct HistoryContent: View {
     let send: (HistoryAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             LazyVStack(alignment: .leading, spacing: Space.section) {
                 SegmentedPicker(
                     "History view",

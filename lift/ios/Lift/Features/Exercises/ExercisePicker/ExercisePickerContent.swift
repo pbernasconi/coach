@@ -11,7 +11,7 @@ struct ExercisePickerContent: View {
     let send: (ExercisePickerAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.lg) {
                 switch state.source {
                 case .library: PickerLibraryList(state: state, send: send)

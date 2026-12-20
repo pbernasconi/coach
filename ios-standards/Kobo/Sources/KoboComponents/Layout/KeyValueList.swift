@@ -67,7 +67,7 @@ public struct KeyValueList: View {
         ]
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 KeyValueList("Summary", items: items, footer: "Distance counts travel days only.")
                     .padding(.vertical, Space.gutter)
                     .pageGutter()

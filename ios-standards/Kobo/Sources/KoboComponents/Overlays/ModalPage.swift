@@ -81,7 +81,7 @@ public struct ModalPage<Content: View, Footer: View>: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.lg) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .pageGutter()

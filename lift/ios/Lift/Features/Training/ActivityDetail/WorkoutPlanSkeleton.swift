@@ -20,7 +20,7 @@ struct PlannedWorkoutSkeleton: View {
 #if DEBUG
     private struct PlannedWorkoutSkeletonPreview: View {
         var body: some View {
-            ScrollView { PlannedWorkoutSkeleton().pageColumn().padding(.top, Space.sm) }
+            KoboScrollView { PlannedWorkoutSkeleton().pageColumn().padding(.top, Space.sm) }
                 .screenCanvas()
                 .koboTheme(.lift)
         }

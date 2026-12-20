@@ -86,7 +86,7 @@ public struct ProgressFlowStep<Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.lg) { content }
                 .pageGutter()
                 .padding(.vertical, Space.lg)

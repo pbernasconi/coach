@@ -9,7 +9,7 @@ struct AcknowledgementsContent: View {
     let send: (AcknowledgementsAction) -> Void
 
     var body: some View {
-        ScrollView {
+        KoboScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
                 ForEach(state.items) { item in
                     AcknowledgementSection(item: item, send: send)

@@ -19,7 +19,7 @@ extension View {
     /// the home indicator area stays clear. Apply it to the scroll view: the
     /// `.material` footer then draws its top hairline only while content runs under it.
     ///
-    ///     ScrollView { … }
+    ///     KoboScrollView { … }
     ///         .pinnedFooter { Button("Save", action: save).buttonStyle(.glassProminent) }
     public func pinnedFooter<Footer: View>(
         style: PinnedFooterStyle = .automatic,
@@ -166,7 +166,7 @@ extension View {
         let style: PinnedFooterStyle
 
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 VStack(alignment: .leading, spacing: Space.md) {
                     ForEach(1..<31) { index in
                         Text("Row \(index)")

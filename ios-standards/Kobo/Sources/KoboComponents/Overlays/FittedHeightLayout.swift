@@ -48,7 +48,7 @@ extension View {
         var body: some View {
             VStack(spacing: 0) {
                 FittedHeightLayout {
-                    ScrollView {
+                    KoboScrollView {
                         VStack(alignment: .leading, spacing: Space.sm) {
                             ForEach(rows) { row in
                                 Text(verbatim: "Row \(row.id)")

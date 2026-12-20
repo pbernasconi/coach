@@ -108,7 +108,7 @@ public struct ChatReply: View {
 
     private struct ChatReplyPreview: View {
         var body: some View {
-            ScrollView {
+            KoboScrollView {
                 ChatReply(verbatim: sampleReply).padding(Space.gutter)
             }
             .screenCanvas()
