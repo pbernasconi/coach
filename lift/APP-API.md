@@ -820,8 +820,38 @@ Field rules:
 - `segments.rows`: the top 15 (PRs and top-10 ranks first, then ride order); `count` is the total. The web's
   "All segments" list is not sent.
 - `feedback`: see "Feedback" (item `strava:<id>`, with the plan workout it completed); `null` when it did not load.
+- `review`: see "Workout review"; `null` for an activity that completed no structured run or ride.
 - Not sent: the web's range highlights (a lap or segment on the charts and the map), the map's crosshair dot, links
   to Strava segments, and the Health day link.
+
+#### Workout review: `review` in the detail, `PUT /api/app/activities/{id}/review`
+
+The planned workout against what was done, step by step (`src/lib/activity/adherence.mjs`), and Claude's coaching on
+it (`src/lib/activity/review.ts`, prompt `src/lib/planner/prompts/review.md`), as the web's "Workout review" card shows
+it (`src/lib/activity/review-view.mjs`). Only for a run or ride that completed a plan workout with steps.
+
+```json
+"review": { "ok": true, "score": 74, "level": "partial", "scoreWord": "Partly on plan", "workoutName": "VO2 A: 5×3 min hard",
+  "alignedText": "Steps from your watch's laps", "extraText": "5:04 after the plan",
+  "steps": [{ "index": 1, "label": "Rep 1/5", "kind": "work", "zone": "Z5", "inRepeat": true, "plannedText": "3:00 · Hard",
+    "doneText": "2:59 · 5:41/km", "hrText": "153 · max 158", "inTargetText": null, "verdict": "easy", "verdictLabel": "Too easy",
+    "plannedSeconds": 180, "doneSeconds": 179, "fromBucket": 229, "toBucket": 273 }],
+  "sets": [{ "title": "5 × 3:00 hard, 3:00 easy", "summary": "4 of 5 reps on target",
+    "reps": [{ "label": "Rep 1/5", "verdict": "easy", "text": "5:41", "hrText": "max 158" }],
+    "stats": [{ "label": "Hard reps", "value": "4:51/km" }] }],
+  "flags": ["Rep 1 was easy (5:41/km)."],
+  "ai": { "status": "ready", "note": null, "headline": "…", "rating": "solid", "ratingLabel": "Solid",
+    "sections": [{ "key": "effect", "title": "What it did for you", "items": ["…"] }] } }
+```
+
+- `level`: `good` (85 and up), `partial` (60 and up), `off`. `verdict`: `hit`, `close`, `easy`, `hard`, `short`,
+  `missed`. `zone`: `Z1`…`Z5`. `fromBucket`/`toBucket`: the step's span in the web's chart points.
+- `ai.status`: `ready`; `pending` (not written yet, or the plan, the steps or the feel changed since); `failed` (the
+  last try failed, `note` says so; the last good words stay); `off` (the month's $5 cap is spent). `sections` (keys
+  `effect`, `well`, `improve`, `next`) leave out an empty list.
+- The Strava webhook writes it for a new activity, and Sync's hourly "Workout reviews" step catches what it missed.
+  When the page still says `pending`, the app sends `PUT /api/app/activities/{id}/review` (body `{}`), once: it writes
+  the review (up to a minute of Claude) and answers with the section above; 404 when the activity has none.
 
 ### Planned workout: `GET /api/app/plan/{id}?tz=`
 
@@ -905,10 +935,20 @@ Calendar. Code: `src/lib/coach-chat/` (server.ts, writes.ts, changes.mjs, chat.m
 `src/lib/planner/prompts/coach-chat.md`. One open thread; a new one starts after 24 h idle. A $10 monthly cap,
 apart from the planner's.
 
-- `GET /api/app/coach?tz=` → `{ threadId, messages, answering, ready, notice, suggestions }`. `messages` oldest first;
+- `GET /api/app/coach?tz=` → `{ threadId, messages, answering, ready, notice, suggestions, prompts, firstName }`. `messages` oldest first;
   `answering` true while the last message is Paolo's, has no reply yet and is under 2.5 minutes old (the app left
   while it waited): show the typing row and read again every few seconds. `ready` false (with `notice`) when there
-  is no API key or the month's budget is used; `suggestions` are quick prompts.
+  is no API key or the month's budget is used; `suggestions` are quick prompts (older builds); `prompts` are the
+  starter cards of an empty chat, `[{ title, symbol }]` with an SF Symbol each; `firstName` is for the greeting ("Hi
+  Paolo,"), or `null`.
+- `GET /api/app/coach/threads` → `{ threads: [{ id, title, updatedAt, messageCount }] }`: past chats for the history
+  sheet, newest first, at most 50, titled by their first message. Empty chats are left out.
+- `POST /api/app/coach/threads` → a new empty chat becomes the open one (the + in the top bar); the same body as
+  `GET /api/app/coach`.
+- `POST /api/app/coach/threads/{id}` → that past chat becomes the open one again, and the next message continues it;
+  the same body as `GET /api/app/coach`. `404` when there is no such chat.
+- `PUT /api/app/coach/messages/{id}/feedback` `{ rating: "up" | "down" | null }` → `{ ok: true }`: the thumbs under a
+  reply (`null` clears them). `404` unless it is one of Coach's replies.
 - `POST /api/app/coach/messages?tz=` `{ text, files? }` (up to 2000 characters; empty only with `files`, the ids of
   up to 6 uploads, below) → `{ threadId, message, reply }`, once Claude is
   done (5–30 s). With `Accept: text/event-stream` the answer streams instead (below). A Claude failure is a reply
@@ -916,9 +956,16 @@ apart from the planner's.
   stored even if the app hangs up (it went to the background), and every reply sends a `coach.replied` push
   (lift/PUSH.md) that opens `lift://coach`; the app shows no banner while the Coach tab is on screen.
 - `POST /api/app/coach/proposals/{id}/apply?tz=` → `{ proposal, dates }`: the days it touched. `409 { error, proposal }`
-  when the card isn't open, or a workout it touches changed since (the card is then `stale`), or a write failed (the
-  writes before it are put back).
-- `POST /api/app/coach/proposals/{id}/undo?tz=` → `{ proposal, dates }`: puts back what Apply changed. `409` unless applied.
+  when the card isn't open (a second tap gets this: the first claims the card), or the plan changed since Coach
+  proposed so the card no longer holds (a workout it touches changed, a day is now past, a copy of its lift is now
+  in the week, a new rule break; the card is then `stale`), or a write failed (the writes before it are put back, and
+  the card is open again). `error` says it in Paolo's words; show it. After a 200, `proposal.result` names any change
+  the plan doesn't show where the card said (read back after the writes); usually empty.
+- `POST /api/app/coach/proposals/{id}/undo?tz=` `{ partial? }` → `{ proposal, dates }`: puts back what Apply changed.
+  `409` unless applied. A workout Paolo moved, edited, did or deleted after Apply stays as he set it: without
+  `{ "partial": true }` nothing is undone yet and the answer is `200 { error, needsConfirm: true, kept: [titles],
+  undoable: n, proposal }` (the card still applied; ask "Undo n?"); with it Undo puts back the rest and
+  `proposal.result` says what it left. After a `409` on Apply, read the thread again: the card's `result` says why.
 - `POST /api/app/coach/proposals/{id}/dismiss` → `{ proposal }`. `409` unless open.
 
 ```json
@@ -933,11 +980,26 @@ apart from the planner's.
       { "kind": "removed", "title": "VO2 B", "detail": "Skip · Tue 27 Oct 09:00 · busy" },
       { "kind": "added", "title": "Easy run with David", "detail": "Mon 26 Oct 16:00 · 45 min · Easy" }
     ],
-    "warnings": []
+    "warnings": [],
+    "summary": "3 changes · Mon 26 Oct to Tue 27 Oct",
+    "days": [
+      { "date": "2026-10-26", "label": "Mon 26 Oct", "rows": [
+        { "title": "Easy run with David", "sport": "run", "time": "16:00", "meta": "16:00 · 45 min", "tag": "New", "tone": "new" }
+      ] },
+      { "date": "2026-10-27", "label": "Tue 27 Oct", "rows": [
+        { "title": "Heavy barbell", "sport": "strength", "time": "09:00", "meta": "09:00 · 1 h", "tag": "From Mon", "tone": "move" },
+        { "title": "VO2 B", "sport": "run", "time": "09:00", "meta": "09:00 · 50 min", "tag": "Skipped", "tone": "skip" }
+      ] }
+    ],
+    "result": []
   }
 }
 ```
 
+`days` is the card by day (lift/COACH-CHAT.md, "The change card"): each day the card touches, its rows as they will be
+after Apply, one `tag` each, `tone` move, new or skip. A skip or delete and an add on the same day are one row ("…
+replaces Long ride"); a `remember` is a row under a last day with `date: null`, "Remember". Titles come without
+leading emoji. `days` and `summary` are null on cards made before 2026-10-29: show `items` then.
 `items[].kind` maps to Kobo's change rows (added, removed, changed). `status` is open, applied, undone, dismissed or
 stale. `warnings` are Paolo's plan rules (rules.mjs) the changes break, kept because he asked for them.
 
@@ -961,7 +1023,9 @@ thinking summary under it, and the reply's words as they come. `done` carries th
 final text. If the stream breaks, read `GET /api/app/coach`: the answer still finishes on the server.
 
 Every message also has `attachments` (cards under the text) and `quickReplies` (one-tap answers to a question Coach
-asked; a tap sends it as Paolo's message), both `[]` when none. Coach names a card (`show`, src/lib/coach-chat/cards.mjs);
+asked; a tap sends it as Paolo's message), both `[]` when none; `thought` (the summary of Claude's thinking, for the
+folded "Thought" row above the reply, or `null`), `questions` (question cards, below, `[]` when none) and `feedback`
+(`"up"`, `"down"` or `null`). Coach names a card (`show`, src/lib/coach-chat/cards.mjs);
 the server fills it from the loaders below when it answers and stores it with the message, so an old thread shows what
 Coach saw then. A card that can't be filled is left out. At most 2 per answer.
 
@@ -972,6 +1036,7 @@ Coach saw then. A card that can't be filled is left out. At most 2 per answer.
 | `exercise` | `exercise` | `{ name, exerciseKey, sessionId, item, stats }`: `item` is the exercise as in `/api/app/lift/sessions/{sessionId}` `exercises.items[]` (muscles, sets, lastTime, best, trend, steps, media) for the next planned Lift session that has it, else the latest; `stats` is `/api/app/lift/exercises/{key}` `stats`. Either can be `null`. |
 | `readiness` | `readiness` | `{ date, header, cue, fitness }`: the Today API's `header`, `todayLine.cue` and `fitness` (its `days` trimmed to the last 42 and the projected ones). |
 | `day` | `day` | `{ date, title, allDay, blocks[{ start, end, kind, title, workoutId }] }`: 06:00–22:00 in `tz`; `kind` `busy` (meetings, overlapping ones merged), `session` (a planned workout), `free` (a gap of 30 min or more). |
+| `breakdown` | (flat) | `{ caption, title, total, unit, rows[{ label, value, display, tint }], link }`: training time by sport over a week or a month, biggest first. `caption` "October 2026" or "This week"; `total` "14 h 20 m"; `value` in minutes (a bar is `value / max`); `tint` `run`, `ride`, `swim`, `strength`, `walk` or `other`; `link` `plan`. |
 
 ```json
 { "kind": "day", "day": { "date": "2026-10-27", "title": "Tuesday 27 Oct", "allDay": [],
@@ -979,6 +1044,13 @@ Coach saw then. A card that can't be filled is left out. At most 2 per answer.
              { "start": "09:00", "end": "10:15", "kind": "session", "title": "Heavy barbell", "workoutId": "wqw…" },
              { "start": "13:30", "end": "15:00", "kind": "busy", "title": "Call with Rafael", "workoutId": null }] } }
 ```
+
+Coach's question cards (`ask_questions`, cards.mjs): one to five, each `{ id, title, subtitle, kind, options,
+allowOther, placeholder, confirm }`. `kind` `single` (pick one; a tap answers), `multi` (pick any, then the arrow;
+`allowOther` adds an "Add another…" chip to type one), `text` (a field with `placeholder`) or `confirm` (`confirm.primary`
+the filled button, `confirm.secondary` the outlined one, or null; Skip is always there). Show them on the latest reply
+only, one at a time with "1 of N" when there are several. The answers go back as one ordinary message, a line per
+question: `title: answer` (several picks joined by ", "; a confirm's button label; `skip`).
 
 #### Coach attachments
 
@@ -1004,6 +1076,15 @@ Every message has `files`, `[]` when none:
 ```
 
 `kind` is `image`, `pdf` or `text`.
+
+### Reminders: `GET /api/app/coach/reminders`
+
+The reminders Paolo set in the Coach chat (`{ op: "reminder" }` on a card) that are still to come, soonest first:
+`{ "reminders": [{ "id": "rk3j…", "at": "2026-11-05T02:00:00Z", "text": "Physio A" }] }`. `at` is UTC, without
+milliseconds. The app schedules each as a local notification with the id `coach.reminder.<id>` and takes off a
+pending one the list no longer has (Undo), when it opens or comes back and after a card is applied or undone
+(`CoachReminders`). A tap opens the Coach tab. Nothing is pushed: a reminder set on the web rings once the app has
+opened since.
 
 ### Workout: `GET /api/app/workouts/{ref}?tz=`
 
@@ -1262,3 +1343,66 @@ day); a real body is smaller.
   category then name; `moreCount` the rest). `rangeText`: the reference range ("30–100", "≤ 90", "≥ 40") or `null`.
 - `emptyText`: one sentence when there is no health data at all (no Garmin samples, no weight, no DEXA scan, no lab
   result), else `null`. Show it in place of the sections.
+
+### Weekly planning: `GET /api/app/plan/week?week=&tz=`, `PUT /api/app/plan/week?tz=`
+
+The web's planning screen (`/plan/week`, COACH.md) for the phone's full-screen planner. Loader `loadPlannerWeek`
+(`src/lib/plan/planner-week.ts`), shape `plannerApp` (`src/lib/plan/planner-app.mjs`, tested); the actions are the
+web's (`src/lib/plan/planner-ops.ts`). `week` is any day of the week (default: the nearest week with no accepted plan; this week counts until Friday). About 10 KB.
+
+```json
+{
+  "weekStart": "2026-11-09", "today": "2026-11-02", "titleText": "Plan Nov 9–15", "weekText": "Nov 9–15",
+  "state": "proposed", "proposalId": "x1", "version": 2, "errorText": null,
+  "totalsText": "7h of 7h · 2 lifts · 1 hard", "checks": { "tone": "bad", "text": "1 check failed" },
+  "days": [{
+    "date": "2026-11-09", "labelText": "Mon 9", "off": false, "totalText": "1h20",
+    "sessions": [{ "index": 1, "title": "Heavy barbell", "sport": "strength", "start": "07:20", "minutes": 60,
+      "timeText": "7:20", "lengthText": "1h", "tssText": "45 TSS", "hard": false, "why": "Arms first…",
+      "description": null, "changed": false, "slots": [{ "date": "2026-11-10", "time": "06:30", "text": "Tue 6:30" }] }],
+    "calendar": [{ "title": "Team standup", "allDay": false, "start": "09:30", "minutes": 30, "timeText": "9:30" }]
+  }],
+  "change": { "note": "Move the long run", "changed": [{ "what": "Long run", "how": "Sat → Sun" }], "gaveUp": null },
+  "review": { "headline": "…", "reasoning": ["…"], "decisions": [{ "title": "…", "why": "…", "tradeoff": "…" }], "watch": ["…"] },
+  "summary": null, "issues": [{ "level": "fail", "message": "…" }], "quickAsks": ["Make it lighter", "…"],
+  "lastWeek": { "timeText": "5h10", "timeNote": "of 7h planned", "liftsText": "1 of 2", "liftsShort": true,
+    "hardText": "1 of 1", "hardShort": false, "days": [{ "date": "2026-11-02", "letter": "M", "title": "Easy run", "tone": "good" }] },
+  "facts": [{ "id": "ctl", "label": "Fitness", "value": "84 CTL", "note": null }],
+  "feels": [{ "id": "fresh", "label": "Fresh" }, { "id": "normal", "label": "Normal" }, { "id": "fatigued", "label": "Tired" }, { "id": "recovery", "label": "Recovery week" }],
+  "suggested": { "feel": "normal", "feelText": null, "hours": 8, "hoursText": "Your recent weeks average about 8h." },
+  "answers": { "feel": "normal", "hours": 7, "gym": 2, "hard": 1, "longDay": null, "daysOff": ["2026-11-13"], "away": [], "busy": [],
+    "sick": [], "notes": { "2026-11-11": "Dinner at 7" }, "lock": "" },
+  "longDays": [{ "date": "2026-11-14", "text": "Sat" }, { "date": "2026-11-15", "text": "Sun" }],
+  "planningAround": ["Thu 9:00 Planning offsite"], "syncsTo": ["Google Calendar", "Lift on iPhone", "Garmin", "Zwift"]
+}
+```
+
+- `state`: `none` (no draft: show Draft my week), `drafting` (Coach is working, 10–20 seconds: poll GET every 10 s),
+  `proposed` (the draft), `failed` (`errorText`, Try again). Sessions, `off`, `totalText`, `checks`, `change`,
+  `review` and `issues` are empty or `null` unless `proposed`. `calendar` is Paolo's own events (Coach's are left out).
+- `index` names a session in the actions. `start`/`minutes` place it on a time grid; `slots` are where it can move
+  (no clash, one block a day, 6:00–20:30). `changed`: the last version touched it (draw it dashed).
+- `answers` is what the open draft was made with (`null` without one): start the Shape controls there, else empty.
+- The five steps (Last week, Your week, Priorities, Draft, Review): `lastWeek.titleText` ("This week so far" while
+  that week is still going), `lastWeek.read` (Coach's read: `title`, `text`, `tone`), each last-week day's
+  `labelText`, `doneText` (Strava, one line per activity) and `missedText`; each day's `past` and `freeText` (its free
+  windows on the calendar); `versusTitle` and `versus` (`label`, `beforeText`, `afterText`) and `keepers` (`index`,
+  `title`, `sport`, `dayText`: the sessions to keep if the week goes sideways), both empty unless `proposed`;
+  `suggested.away` (travel days on the calendar: start Your week with them marked Away when `answers` is `null`).
+- `weeks` (`weekStart`, `labelText`, `datesText`): the week picker, this week and the seven after it ("This week",
+  "Next week", then the dates). Picking one GETs it with `week=`. For a week two or more ahead, `lastWeek` is this
+  week so far. `onPlanText` ("On your plan: 9 sessions, 9h10.") when the week is already planned and no draft is
+  open, else `null`.
+
+PUT body `{ "action": …, "weekStart": …, "proposalId": …, … }`, answered with the week as GET (`weekStart`'s week;
+next week without it) plus `note` (Accept's line, else
+`null`) and `refusedText` (why the draft could not take it, shown as is, else `null`; still a `200`, so the phone
+can read it); `400` for a malformed body:
+
+| action | body | what it does |
+| --- | --- | --- |
+| `draft` | `weekStart`, `answers` (`feel`, `hours`, `gym`, `hard`, `longDay`, `daysOff` (rest), `away` (travelling), `busy`, `sick`, `notes` (date → text, 200 chars), `lock`) | Draft the week, or redraw the open draft with these answers (a new version) |
+| `revise` | `proposalId`, `note` | "Tell Coach what to change": a new version |
+| `undo` | `proposalId` | The version before is open again |
+| `edit` | `proposalId`, `op`: `{ kind: "move", index, date, time }`, `{ kind: "length", index, minutes }`, `{ kind: "remove", index }` | Changes the draft in place |
+| `accept` | `proposalId` | Into Coach and Google Calendar now; Lift, Garmin and Zwift follow. Always syncs |

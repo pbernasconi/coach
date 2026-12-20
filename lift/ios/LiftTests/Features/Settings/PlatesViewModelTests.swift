@@ -68,13 +68,13 @@ import Testing
 
     @Test func plateAvailabilityToggledSavesAndUpdatesTheSheet() async {
         let vm = await makeViewModel()
-        vm.send(.plateTapped(25))
+        vm.send(.plateTapped(20))
 
         vm.send(.plateAvailabilityToggled(false))
 
-        #expect(gym.setup.kg.plates.first { $0.size == 25 }?.isAvailable == false)
+        #expect(gym.setup.kg.plates.first { $0.size == 20 }?.isAvailable == false)
         #expect(vm.state.plateEditor?.plate.isAvailable == false)
-        #expect(!gym.setup.plateSet(.kg).plates.contains(25))
+        #expect(!gym.setup.plateSet(.kg).plates.contains(20))
     }
 
     @Test func platePairsChangedSavesWithinTheRange() async {

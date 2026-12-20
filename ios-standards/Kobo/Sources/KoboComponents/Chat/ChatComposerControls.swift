@@ -28,10 +28,11 @@ public struct ChatVoice {
     }
 }
 
-/// A round button of the composer: a solid circle (accent for send and stop, quiet for the microphone), never glass,
-/// since it sits on the field's glass. The visible circle is 36 pt; the target stays 44 pt.
+/// A round button of the composer: a solid circle (the accent for a send that can go, the washed-out accent before
+/// there is anything to send, warm grey for the + , the microphone and stop), or a bare glyph. Never glass. The
+/// visible circle is 36 pt; the target stays at least 44 pt.
 struct ChatRoundButton: View {
-    enum Look { case accent, quiet, dimmed }
+    enum Look { case accent, quiet, dimmed, bare, muted }
 
     @Environment(\.koboTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,7 +46,7 @@ struct ChatRoundButton: View {
         Button(action: action) { ChatRoundGlyph(systemImage: systemImage, look: look, circle: circle) }
             .buttonStyle(.plain)
             .pressFeedback()
-            .disabled(look == .dimmed)
+            .disabled(look == .dimmed || look == .muted)
             .accessibilityLabel(label)
             .transition(Motion.pop(reduceMotion: reduceMotion))
     }
@@ -61,7 +62,7 @@ struct ChatRoundGlyph: View {
     var body: some View {
         Image(systemName: systemImage)
             .accessibilityHidden(true)  // the button around it carries the label
-            .font(theme.font(.subheadline).weight(.bold))
+            .font(glyphFont)
             .foregroundStyle(ink)
             .frame(width: circle, height: circle)
             .background(fill, in: Circle())
@@ -69,18 +70,30 @@ struct ChatRoundGlyph: View {
             .contentShape(Rectangle())
     }
 
+    /// The bare glyphs are light and large; the circles' glyphs thin like the Claude app's (regular), the send
+    /// arrow a touch firmer (medium).
+    private var glyphFont: Font {
+        if look == .bare { return theme.font(.title2).weight(.light) }
+        return theme.font(.body).weight(look == .accent || look == .muted ? .medium : .regular)
+    }
+
     private var ink: Color {
         switch look {
         case .accent: theme.palette.onAccent
         case .quiet: theme.palette.textPrimary
         case .dimmed: theme.palette.textTertiary
+        case .bare: theme.palette.textSecondary
+        case .muted: theme.palette.composer.sendIdleInk
         }
     }
 
     private var fill: Color {
         switch look {
         case .accent: theme.palette.accent
-        case .quiet, .dimmed: theme.palette.surfaceSunken
+        case .quiet: theme.palette.composer.control
+        case .dimmed: theme.palette.surfaceSunken
+        case .bare: .clear
+        case .muted: theme.palette.accent.opacity(theme.palette.composer.sendIdleOpacity)
         }
     }
 }
@@ -91,6 +104,8 @@ struct ChatRoundGlyph: View {
 struct ChatMicButton: View {
     @ScaledMetric(relativeTo: .body) private var circle = Size.buttonHeightCompact
     let phase: ChatVoiceInput.Phase
+    /// A filled round button (the composer's look); false leaves a bare glyph.
+    var isFilled = true
     let onTap: () -> Void
     let onHoldBegan: () -> Void
 
@@ -99,8 +114,8 @@ struct ChatMicButton: View {
     var body: some View {
         Button(action: onTap) {
             ChatRoundGlyph(
-                systemImage: isListening ? "stop.fill" : "mic.fill",
-                look: isListening ? .accent : .quiet,
+                systemImage: isListening ? "stop.fill" : "mic",
+                look: isListening ? .accent : (isFilled ? .quiet : .bare),
                 circle: circle
             )
         }

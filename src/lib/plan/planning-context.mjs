@@ -117,7 +117,7 @@ export function planningContext(x) {
       id: 'skips',
       label: 'Skipped',
       value: `${x.skips.length} in 14 d`,
-      note: reasons.length ? reasons.join(', ') : null,
+      note: reasons.length ? `Reason: ${reasons.join(', ')}` : null,
       tone: x.skips.length >= 3 ? 'bad' : 'warn',
     });
   }
@@ -164,6 +164,11 @@ function dayIndex(weekStart, date) {
 }
 
 /** The answers the data points to; Paolo can change each. */
+/** The fewest hours the planning screen suggests: his normal week is 8-10 h. */
+export const MIN_WEEK_HOURS = 8;
+/** What it suggests with no recent data to go on: the middle of his 8-10 h (Paolo, 2026-11-10). */
+export const TARGET_WEEK_HOURS = 9;
+
 function suggest(x, { last, avgMin }) {
   const felt = x.feedback.filter((f) => f.feel != null);
   const feelAvg = avg(felt.map((f) => /** @type {number} */ (f.feel)));
@@ -184,6 +189,8 @@ function suggest(x, { last, avgMin }) {
     feel = 'fresh';
     why.push(`form ${sign(last.tsb)}`, 'readiness good');
   }
-  const h = avgMin ? Math.min(14, Math.max(3, Math.round(avgMin / 60))) : null;
+  // Paolo's normal full week is 8-10 h (2026-11-02): never suggest less than 8 h from a light recent average.
+  // 2026-11-10: "I def need to get 8 up to 10 hrs a week", so a light average still suggests 9.
+  const h = Math.min(14, Math.max(TARGET_WEEK_HOURS, avgMin ? Math.round(avgMin / 60) : TARGET_WEEK_HOURS));
   return { feel, feelWhy: why.join(', ') || null, hours: h };
 }

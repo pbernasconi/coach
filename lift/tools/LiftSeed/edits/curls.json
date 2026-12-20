@@ -1,0 +1,8 @@
+[
+  {
+    "template": "*",
+    "unless": ["curl"],
+    "except": ["leg curl", "hamstring curl", "wrist curl", "nordic", "curl to press"],
+    "exercise": { "name": "Dumbbell curl", "sets": 3, "reps": [10, 12], "weight": null, "rest": 90, "note": "Strict, slow 3 s down." }
+  }
+]

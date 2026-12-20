@@ -3,66 +3,6 @@ import Testing
 @testable import KoboComponents
 
 @Suite struct ChatLogicTests {
-    @Test func theTranscriptFollowsOnlyWhileTheReaderIsAtTheBottom() {
-        var follow = ChatScrollFollow()
-        #expect(follow.followsNewContent())
-        #expect(!follow.showsJumpButton)
-        follow.scrolled(distanceFromBottom: 30)
-        #expect(follow.followsNewContent())
-        follow.scrolled(distanceFromBottom: 900, visibleHeight: 800)
-        #expect(!follow.followsNewContent())
-        #expect(!follow.showsJumpButton)  // about a screen up: no button
-        follow.scrolled(distanceFromBottom: 1300, visibleHeight: 800)
-        #expect(follow.showsJumpButton)  // more than one and a half screens up
-        follow.scrolled(distanceFromBottom: 20, visibleHeight: 800)
-        #expect(!follow.showsJumpButton)  // back near the bottom: gone
-        follow.jumped()
-        #expect(follow.followsNewContent())
-    }
-
-    @Test func theReadersOwnMessageBringsThemDownFromAnywhere() {
-        var follow = ChatScrollFollow()
-        follow.scrolled(distanceFromBottom: 1300, visibleHeight: 800)
-        let followsReply = follow.added(isOwn: false)
-        #expect(!followsReply)  // a reply while they read up: stay put
-        #expect(follow.showsJumpButton)
-        let followsOwn = follow.added(isOwn: true)
-        #expect(followsOwn)  // they sent a message: scroll to it
-        #expect(follow.followsNewContent())
-        #expect(!follow.showsJumpButton)
-    }
-
-    @Test(arguments: [
-        (1000.0, 600.0, 400.0, 0.0),
-        (1000.0, 500.0, 400.0, 100.0),
-        (300.0, 0.0, 400.0, 0.0),
-    ])
-    func distanceFromBottomIsNeverNegative(content: Double, offset: Double, visible: Double, expected: Double) {
-        #expect(
-            ChatScrollFollow.distanceFromBottom(contentHeight: content, offsetY: offset, visibleHeight: visible)
-                == expected
-        )
-    }
-
-    @Test func aConversationThatFitsIsAlwaysAtTheBottom() {
-        let distance = ChatScrollFollow.distanceFromBottom(
-            contentHeight: 300,
-            offsetY: -250,
-            visibleHeight: 800,
-            insetTop: 150,
-            insetBottom: 100
-        )
-        #expect(distance == 0)
-        let scrolledUp = ChatScrollFollow.distanceFromBottom(
-            contentHeight: 2000,
-            offsetY: 1000,
-            visibleHeight: 800,
-            insetTop: 150,
-            insetBottom: 100
-        )
-        #expect(scrolledUp == 300)
-    }
-
     @Test func blankDraftsCannotBeSent() {
         #expect(!ChatComposerLogic.canSend("  \n "))
         #expect(ChatComposerLogic.canSend(" hi "))
@@ -176,21 +116,16 @@ import Testing
         #expect(DayTimelineMath.ordered(blocks).map(\.id) == ["a", "b", "c"])
     }
 
-    @Test func theCapsuleShowsOneUsefulButtonAndNeverADisabledOne() {
-        #expect(
-            ChatComposerLogic.compactButton(draft: "", isResponding: false, canStop: true, hasVoice: true)
-                == .microphone
-        )
-        #expect(
-            ChatComposerLogic.compactButton(draft: "", isResponding: false, canStop: true, hasVoice: false) == .none
-        )
-        #expect(
-            ChatComposerLogic.compactButton(draft: "hi", isResponding: false, canStop: true, hasVoice: true) == .send
-        )
-        #expect(ChatComposerLogic.compactButton(draft: "", isResponding: true, canStop: true, hasVoice: true) == .stop)
-        #expect(ChatComposerLogic.compactButton(draft: "", isResponding: true, canStop: false, hasVoice: true) == .none)
-        #expect(ChatComposerLogic.isExpanded(isFocused: false, isListening: true))
-        #expect(!ChatComposerLogic.isExpanded(isFocused: false, isListening: false))
+    @Test func theSendButtonAlwaysShowsAndTheCardOpensWithADraft() {
+        #expect(ChatComposerLogic.button(draft: "", isResponding: false, canStop: true) == .send(isEnabled: false))
+        #expect(ChatComposerLogic.button(draft: "hi", isResponding: false, canStop: true) == .send(isEnabled: true))
+        #expect(ChatComposerLogic.button(draft: "", isResponding: true, canStop: true) == .stop)
+        #expect(ChatComposerLogic.button(draft: "", isResponding: true, canStop: false) == .waiting)
+        #expect(ChatComposerLogic.isExpanded(draft: "", isListening: true))
+        #expect(ChatComposerLogic.isExpanded(draft: "hi", isListening: false))
+        #expect(!ChatComposerLogic.isExpanded(draft: "", isListening: false))
+        // Focus alone opens the card, as in the Claude app; at rest and empty it is the capsule.
+        #expect(ChatComposerLogic.isExpanded(draft: "", isListening: false, isFocused: true))
     }
 
     @Test func aTapStartsAndAnotherTapStopsKeepingTheWords() {

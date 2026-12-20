@@ -11,21 +11,21 @@ import Anthropic from '@anthropic-ai/sdk';
 import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toIso } from '@/lib/db-time.mjs';
-import { checkPlan } from '@/lib/plan/proposal.mjs';
-import { checkProposal, todayOf } from '@/lib/plan/rules.mjs';
-import { claimRequest, failRequest, submitPlan, type PlanRequest } from '@/lib/plan/proposals';
+import { claimRequest, failRequest, planOf, saveDraftSoFar, submitPlan, type PlanRequest } from '@/lib/plan/proposals';
 import { monthSpend as spendOn, recordAiUsage } from '@/lib/ai-usage/store';
 import { PLANNER_FEATURES } from '@/lib/ai-usage/usage.mjs';
 import { PLANNER_MONTHLY_CAP_USD } from './cost.mjs';
 import { currentWeekText } from './current-week.mjs';
-import { MODEL, planWithClaude, type CheckResult } from './loop.mjs';
+import { isBadToolJson, MODEL, type Live } from './loop.mjs';
+import { EFFORT, planWeek } from './plan-week.mjs';
 import { buildProfile } from './profile.mjs';
-import { PROMPT_VERSION, systemPrompt, userMessage } from './prompt.mjs';
+import { PROMPT_VERSION } from './prompt.mjs';
+import { summaryOf } from './routines.mjs';
 
 /** The last Claude request starts before this; the function stops at 300 s (maxDuration). */
 const BUDGET_MS = 170_000;
-/** How hard the planner thinks: a week plan is worth the wait. */
-const EFFORT = 'medium';
+/** Every Claude request has ended by this, with time left to save the plan before the 300 s stop. */
+const STOP_MS = 280_000;
 
 type Row = Record<string, unknown>;
 
@@ -61,18 +61,6 @@ export async function loadPlannerStatus(userId: string): Promise<PlannerStatus> 
   };
 }
 
-/**
- * Checks a draft: the format first (a plan that fails it can't be saved), then Paolo's rules. `today` is the
- * check-in's day (R17: past days stay as they were).
- */
-export function checkDraft(plan: unknown, opts: { weekStart: string; request: PlanRequest; context: unknown; today: string | null }): CheckResult {
-  const format = checkPlan(plan, opts.weekStart).errors;
-  if (format.length) return { ok: false, problems: format, saveable: false };
-  const { issues } = checkProposal(plan, opts);
-  const fails = issues.filter((i: { level: string }) => i.level === 'fail').map((i: { id: string; message: string }) => `${i.id}: ${i.message}`);
-  return fails.length ? { ok: false, problems: fails, saveable: true } : { ok: true };
-}
-
 const STOPS: Record<string, string> = {
   deadline: 'it ran out of time',
   refusal: 'Claude declined to plan it',
@@ -80,7 +68,19 @@ const STOPS: Record<string, string> = {
   no_submit: 'Claude answered without a plan',
   repairs_used: 'the plan still broke a format rule after 3 tries',
   turns_used: 'it used all its turns',
+  bad_json: 'Claude\'s plan came back garbled three times',
 };
+
+/**
+ * The words Paolo sees when a run fails: one short sentence. An SDK error can carry the whole plan it could not
+ * read (the broken JSON), which must never reach the screen.
+ */
+export function failureWords(error: unknown): string {
+  if (error instanceof Anthropic.APIError) return `Claude API error ${error.status ?? ''}`.trim();
+  if (isBadToolJson(error)) return 'Claude\'s plan came back garbled';
+  const m = error instanceof Error ? error.message : 'unknown error';
+  return m.split(/[.\n]/)[0].slice(0, 120) || 'unknown error';
+}
 
 /** Plans the request `proposalId`. Never throws: a run that can't plan marks the request failed, with the reason. */
 export async function runPlanner(userId: string, proposalId: string): Promise<{ ok: boolean; stop: string }> {
@@ -101,20 +101,34 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     const profile = await buildProfile(sql, { userId, weekOf: request.weekStart });
     const context: Record<string, unknown> = { ...profile.json };
     delete context.user;
-    const checkin = request.kind === 'checkin';
-    const today = checkin ? todayOf(context) : null;
-    const result = await planWithClaude({
-      client: new Anthropic({ timeout: 280_000, maxRetries: 2 }),
-      system: systemPrompt(),
-      user: userMessage({
-        request, profileMd: profile.md, today,
-        currentWeek: checkin ? await currentWeekText(sql, userId, request.weekStart) : null,
-      }),
-      check: (plan) => checkDraft(plan, { weekStart: request.weekStart, request, context, today }),
-      effort: EFFORT,
+    // The plan Paolo commented on ("Ask for changes").
+    const revisePlan = request.revise ? await planOf(userId, request.revise.fromId) : null;
+    // The week so far goes on the planning screen while Claude writes the rest (one write at a time).
+    let writing: Promise<unknown> = Promise.resolve();
+    let busy = false;
+    const onDraft = (partial: Record<string, unknown>, live: Live) => {
+      if (busy) return;
+      busy = true;
+      writing = saveDraftSoFar(userId, proposalId, { ...partial, live })
+        .catch((e) => console.error('Planner draft so far:', e instanceof Error ? e.message : e))
+        .finally(() => { busy = false; });
+    };
+    const result = await planWeek({
+      // One retry at most, and every request ends by stopAt: the function stops at 300 s (maxDuration), and a run
+      // cut off there would leave the screen drafting until the 6-minute sweep.
+      client: new Anthropic({ timeout: 280_000, maxRetries: 1 }),
+      request,
+      md: profile.md,
+      context,
+      revisePlan,
+      currentWeek: request.kind === 'checkin' ? await currentWeekText(sql, userId, request.weekStart) : null,
       deadline: started + BUDGET_MS,
+      stopAt: started + STOP_MS,
+      onDraft,
     });
-    const saved = result.plan ? await submitPlan(userId, proposalId, result.plan, result.summary, context) : null;
+    await writing;
+    const plan = result.plan;
+    const saved = plan ? await submitPlan(userId, proposalId, plan, summaryOf(plan), context) : null;
     const ok = Boolean(saved && !('error' in saved));
     await sql`
       UPDATE plan_runs SET status = ${ok ? 'ok' : 'failed'}, stop = ${result.stop}, turns = ${result.turns}, submits = ${result.submits},
@@ -131,10 +145,11 @@ export async function runPlanner(userId: string, proposalId: string): Promise<{ 
     if (!saved) await failRequest(userId, proposalId, `The planner stopped: ${STOPS[result.stop] ?? result.stop}. Try again.`);
     return { ok, stop: result.stop };
   } catch (error) {
-    const message = error instanceof Anthropic.APIError ? `Claude API error ${error.status ?? ''}`.trim() : error instanceof Error ? error.message : 'unknown error';
-    console.error('Planner failed:', message);
+    const message = failureWords(error);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error('Planner failed:', detail.slice(0, 2000));
     await sql`
-      UPDATE plan_runs SET status = 'failed', error = ${message.slice(0, 500)}, duration_ms = ${Date.now() - started}
+      UPDATE plan_runs SET status = 'failed', error = ${detail.slice(0, 500)}, duration_ms = ${Date.now() - started}
       WHERE id = ${runId}`;
     await recordAiUsage(userId, { feature: 'planner', model: MODEL, effort: EFFORT, durationMs: Date.now() - started, ok: false, refId: runId });
     await failRequest(userId, proposalId, `The planner failed (${message}). Try again.`);

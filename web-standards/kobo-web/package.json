@@ -13,10 +13,10 @@
     "./shadcn-aliases.css": "./src/tokens/shadcn-aliases.css"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsgo --noEmit",
     "test": "vitest run",
     "conformance": "node scripts/conformance.mjs",
-    "check": "npm run typecheck && npm run conformance && npm run test",
+    "check": "tsc --noEmit && npm run conformance && npm run test",
     "catalog": "vite catalog",
     "catalog:build": "vite build catalog"
   },
@@ -52,7 +52,9 @@
     "react-hook-form": "^7.90.0",
     "react-number-format": "^5.4.5",
     "sonner": "^2.0.8",
-    "tailwind-merge": "^3.3.1"
+    "streamdown": "^2.7.0",
+    "tailwind-merge": "^3.3.1",
+    "use-stick-to-bottom": "^1.1.6"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

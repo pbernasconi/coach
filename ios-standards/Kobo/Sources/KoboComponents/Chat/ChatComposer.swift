@@ -1,12 +1,15 @@
 import KoboTokens
 import SwiftUI
 
-/// The message field at the bottom of a chat. At rest it is a single-line capsule with one round button inside (send
-/// with a draft, stop while a reply can be stopped, else the microphone). With focus, or while the microphone listens,
-/// it opens into a card: the field on top, growing to eight lines, and a toolbar under it with the listening level on
-/// the left and the microphone and Send (dimmed while the draft is blank) on the right. Return adds a line; Send sends.
-/// Place it with `.safeAreaBar(edge: .bottom)`. `voice` adds the microphone (`ChatVoice`); `attach` adds the + at the
-/// leading edge and the attached photos and files above the field (`ChatAttach`), and Send waits for their uploads.
+/// The message field at the bottom of a chat, matched to the Claude iPhone app. At rest it is a raised single-line
+/// capsule, 52 pt tall: a round + at the leading edge, the placeholder, a round microphone, and Send, the accent washed
+/// out until there is something to send. Focused, with a draft, while the microphone listens, or with attachments, it
+/// opens into a card with 24 pt corners, on the same gutter as the messages: the field on top, growing to eight lines, and a
+/// toolbar under it with the + on the left and the microphone and Send on the right. While a reply runs, Send turns
+/// into a grey stop square. Colours come from `palette.composer`. Return adds a line; Send sends. Place it with
+/// `.safeAreaBar(edge: .bottom)`; `.backdrop(_:)` paints a fade of the screen's colour behind it, so text scrolls under
+/// cleanly. `voice` adds the microphone (`ChatVoice`); `attach` adds the + and the attached photos and files above the
+/// field (`ChatAttach`), and Send waits for their uploads.
 ///
 ///     ChatComposer(text: $draft, prompt: "Message", isResponding: isWaiting, onSend: send, onStop: stop, voice: voice)
 public struct ChatComposer: View {
@@ -22,6 +25,9 @@ public struct ChatComposer: View {
     private let voice: ChatVoice?
     private let attach: ChatAttach?
     private var focus: FocusState<Bool>.Binding?
+    private var backdrop: Color?
+    private var restsAsCard = false
+    private var restingPrompt: Text?
 
     /// A composer. `onStop` adds the stop button while `isResponding`; without it the send button waits, disabled.
     public init(
@@ -74,13 +80,39 @@ public struct ChatComposer: View {
         return composer
     }
 
+    /// Paints `color` behind the composer, fading in above it, so the conversation scrolls under it cleanly. Pass the
+    /// screen's own background; `nil` (the default) leaves what is behind it showing.
+    public func backdrop(_ color: Color?) -> ChatComposer {
+        var composer = self
+        composer.backdrop = color
+        return composer
+    }
+
+    /// Keeps the open card at rest too, as the system's own assistant apps do: the field on top, and the + , the
+    /// microphone and Send as round buttons under it. Focus only raises the keyboard; the card grows with more lines.
+    public func restsAsCard(_ value: Bool = true) -> ChatComposer {
+        var composer = self
+        composer.restsAsCard = value
+        return composer
+    }
+
+    /// A shorter placeholder for the capsule at rest ("Type or hold to talk"); the card shows the main prompt.
+    public func restingPrompt(_ prompt: LocalizedStringKey) -> ChatComposer {
+        var composer = self
+        composer.restingPrompt = Text(prompt)
+        return composer
+    }
+
     private var isListening: Bool { voice?.phase == .listening || voice?.phase == .holding }
     private var isExpanded: Bool {
-        ChatComposerLogic.isExpanded(
-            isFocused: isFocused,
+        let hasAttachments = !(attach?.items.isEmpty ?? true)
+        let opens = ChatComposerLogic.isExpanded(
+            draft: text.wrappedValue,
             isListening: isListening,
-            hasAttachments: !(attach?.items.isEmpty ?? true)
+            hasAttachments: hasAttachments,
+            isFocused: isFocused
         )
+        return restsAsCard || opens
     }
     private var attachments: ChatComposerLogic.Attachments { attach?.readiness ?? .none }
 
@@ -89,7 +121,7 @@ public struct ChatComposer: View {
             if voice?.phase == .unavailable, let open = voice?.onOpenSettings {
                 ChatVoiceDeniedRow(openSettings: open)
             }
-            VStack(alignment: .leading, spacing: isExpanded ? Space.xs : 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 if let attach, !attach.items.isEmpty {
                     ChatAttachmentStrip(
                         attach.items,
@@ -98,23 +130,27 @@ public struct ChatComposer: View {
                         onRetry: attach.onRetry
                     )
                     .padding(.top, Space.sm)
+                    .padding(.horizontal, Space.sm)
                 }
-                HStack(alignment: .bottom, spacing: Space.xs) {
+                HStack(alignment: .center, spacing: 0) {
                     if !isExpanded, let attach { attachButton(attach) }
                     field
-                        // Open, the toolbar holds the buttons: the text keeps the same room on both sides.
-                        .padding(.trailing, isExpanded ? Space.lg - Space.xs : 0)
-                    if !isExpanded { compactButton }
+                    if !isExpanded {
+                        if let voice { micButton(voice) }
+                        sendButton
+                    }
                 }
                 if isExpanded { toolbar }
             }
-            .padding(.leading, attach != nil && !isExpanded ? Space.xxs : Space.lg)
-            .padding(.trailing, Space.xs)
-            .padding(.vertical, Space.xxs)
+            // The circles sit 8 pt in from the edge: 4 pt here, 4 pt inside their 44 pt targets.
+            .padding(Space.xs)
             .modifier(ChatComposerSurface(isExpanded: isExpanded))
         }
+        // Both shapes sit on the page gutter, lined up with the messages above (as the Claude app's text and pill do).
         .padding(.horizontal, Space.gutter)
-        .padding(.vertical, Space.sm)
+        .padding(.top, Space.xs)
+        .padding(.bottom, Space.sm)
+        .background { ChatComposerBackdrop(color: backdrop) }
         .koboAnimation(.present, value: isExpanded)
         // The finger that holds the microphone lifts here: the button itself moved when listening began.
         .simultaneousGesture(
@@ -135,54 +171,49 @@ public struct ChatComposer: View {
         }
     }
 
+    /// The placeholder: the shorter resting one in the capsule, when there is one.
+    private var shownPrompt: Text { isExpanded ? prompt : (restingPrompt ?? prompt) }
+
     private var field: some View {
-        TextField(text: text, prompt: prompt.foregroundStyle(theme.palette.textTertiary), axis: .vertical) { prompt }
-            .labelsHidden()
-            .lineLimit(1...8)
-            .focused($isFocused)
-            .font(theme.font(.body))
-            .foregroundStyle(theme.palette.textPrimary)
-            .tint(theme.palette.accent)
-            .padding(.vertical, Space.sm + Space.xxs)
-            .frame(maxWidth: .infinity, minHeight: Size.minTouch, alignment: .leading)
+        TextField(text: text, prompt: shownPrompt.foregroundStyle(theme.palette.textSecondary), axis: .vertical) {
+            prompt
+        }
+        .labelsHidden()
+        .lineLimit(1...8)
+        .focused($isFocused)
+        .font(theme.font(.body))
+        .foregroundStyle(theme.palette.textPrimary)
+        .tint(theme.palette.accent)
+        // Open: 15 pt above the first line and 13 pt down to the buttons' circles (98 pt in all at one line).
+        .padding(.top, isExpanded ? Space.sm + Space.xxs + ChatComposerMetrics.edge : 0)
+        .padding(.bottom, isExpanded ? Space.md + ChatComposerMetrics.edge - Space.xs : 0)
+        // The text starts 13 pt in from the card's edge (13 pt after the + in the capsule), as in the Claude app.
+        .padding(.horizontal, Space.sm + ChatComposerMetrics.edge)
+        .frame(maxWidth: .infinity, minHeight: isExpanded ? 0 : Size.minTouch, alignment: .leading)
     }
 
+    /// Send (grey until there is something to send, then the accent), or the grey stop square while a reply runs.
     @ViewBuilder
-    private var compactButton: some View {
-        switch ChatComposerLogic.compactButton(
+    private var sendButton: some View {
+        switch ChatComposerLogic.button(
             draft: text.wrappedValue,
             attachments: attachments,
             isResponding: isResponding,
-            canStop: onStop != nil,
-            hasVoice: voice != nil
-        )
-        {
-        case .send: sendButton(look: .accent)
+            canStop: onStop != nil
+        ) {
+        case .send(let isEnabled): sendButton(look: isEnabled ? .accent : .muted)
         case .stop: stopButton
-        case .microphone: if let voice { micButton(voice) }
-        case .none: EmptyView()
+        case .waiting: sendButton(look: .muted)
         }
     }
 
     private var toolbar: some View {
-        HStack(spacing: Space.xs) {
-            if let attach {
-                // The + lines up with the card's edge as the send button does on the other side.
-                attachButton(attach).padding(.leading, Space.xs - Space.lg)
-            }
+        HStack(spacing: ChatComposerMetrics.buttonGap) {
+            if let attach { attachButton(attach) }
             if isListening, let voice { ChatVoiceLevel(phase: voice.phase, level: voice.level) }
             Spacer(minLength: 0)
             if let voice { micButton(voice) }
-            switch ChatComposerLogic.button(
-                draft: text.wrappedValue,
-                attachments: attachments,
-                isResponding: isResponding,
-                canStop: onStop != nil
-            ) {
-            case .send(let isEnabled): sendButton(look: isEnabled ? .accent : .dimmed)
-            case .stop: stopButton
-            case .waiting: sendButton(look: .dimmed)
-            }
+            sendButton
         }
     }
 
@@ -203,25 +234,6 @@ public struct ChatComposer: View {
     }
 
     private var stopButton: some View {
-        ChatRoundButton(systemImage: "stop.fill", label: Text("Stop", bundle: .module), look: .accent) { onStop?() }
-    }
-}
-
-/// At rest, a capsule of Liquid Glass (or the surface with a hairline under a solid theme); open, a rounded card with
-/// the surface fill and a hairline. One modifier chain for both shapes: a branch would rebuild the field and drop focus.
-private struct ChatComposerSurface: ViewModifier {
-    @Environment(\.koboTheme) private var theme
-    let isExpanded: Bool
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: isExpanded ? Radius.lg + Space.xs : Radius.lg + Space.xxs,
-            style: .continuous
-        )
-        let isGlass = theme.surfaceStyle == .glass && !isExpanded
-        content
-            .background(isGlass ? Color.clear : theme.palette.surface, in: shape)
-            .overlay { shape.strokeBorder(theme.palette.separator.opacity(isGlass ? 0 : 1), lineWidth: Size.hairline) }
-            .glassEffect(isGlass ? .regular.interactive() : .identity, in: shape)
+        ChatRoundButton(systemImage: "stop.fill", label: Text("Stop", bundle: .module), look: .quiet) { onStop?() }
     }
 }

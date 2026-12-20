@@ -15,6 +15,29 @@ nonisolated struct CoachProposal: Identifiable, Equatable, Sendable {
     let items: [ChatActionItem]
     var notes: [String] = []
     var status: ChatActionStatus = .pending
+    /// The card by day ("The change card"); empty on cards from before 2026-10-29, which show `items`.
+    var days: [ChatChangeSection] = []
+    /// "5 changes · Fri 30 Oct to Sun 1 Nov".
+    var summary: String?
+    /// After Apply or Undo: what happened when it isn't simply what the card showed.
+    var result: [String] = []
+    /// Undo can put back only part (Paolo changed something since): the card asks first.
+    var undoConfirm: ChatUndoConfirm?
+}
+
+/// What a card action answers: the card's new status, the result lines, and whether Undo asks first.
+nonisolated struct CoachProposalUpdate: Equatable, Sendable {
+    var status: ChatActionStatus
+    var result: [String] = []
+    var undoConfirm: ChatUndoConfirm?
+}
+
+/// The actions on a change card.
+nonisolated enum CoachDecision: Equatable, Sendable {
+    case apply
+    /// `partial`: Paolo confirmed Undo of only what he hasn't changed since.
+    case undo(partial: Bool)
+    case dismiss
 }
 
 /// Coach's answer to one message: text, the steps it took, and changes to apply, if any.
@@ -26,6 +49,12 @@ nonisolated struct CoachReply: Equatable, Sendable {
     var attachments: [CoachAttachment] = []
     /// One-tap answers when the reply asks a question; a tap sends it.
     var quickReplies: [String] = []
+    /// The summary of Coach's thinking, folded above the reply as "Thought"; nil hides the row.
+    var thought: String?
+    /// Paolo's thumbs on this reply.
+    var feedback: ChatFeedbackRating?
+    /// Question cards; shown on the latest reply only, while nothing is on its way.
+    var questions: [ChatQuestion] = []
 }
 
 /// One row of the conversation.
@@ -67,13 +96,23 @@ nonisolated struct CoachThread: Equatable, Sendable {
     var notice: String?
     /// Coach is still answering Paolo's last message (it went on while the app was away): the tab polls.
     var answering = false
+    /// For the greeting ("Hi Paolo,"); nil says "Hi,".
+    var firstName: String?
+}
+
+/// A past chat in the history sheet: titled by its first message.
+nonisolated struct CoachThreadSummary: Identifiable, Equatable, Sendable {
+    let id: String
+    let title: String
+    let updatedAt: Date?
+    let messageCount: Int
 }
 
 /// Where a reply stands while it streams in (lift/APP-API.md, "Coach answer stream"): the step, the latest line of
 /// Claude's thinking, and the words so far.
 nonisolated struct CoachProgress: Equatable, Sendable {
     enum Step: String, Equatable, Sendable {
-        case reading, thinking, writing, proposing, card, fixing
+        case reading, searching, thinking, writing, proposing, card, fixing
     }
 
     var step = Step.reading
@@ -86,6 +125,7 @@ nonisolated struct CoachProgress: Equatable, Sendable {
     var label: String {
         switch step {
         case .reading: String(localized: "Reading your week")
+        case .searching: String(localized: "Searching the web")
         case .thinking: String(localized: "Thinking")
         case .writing: String(localized: "Writing")
         case .proposing: String(localized: "Drafting the change")
@@ -132,9 +172,27 @@ nonisolated protocol CoachChatting: Sendable {
     func undo(_ proposalID: String) async throws -> ChatActionStatus
     /// Dismisses an open proposal; answers the card's new status.
     func dismiss(_ proposalID: String) async throws -> ChatActionStatus
+    /// Apply, Undo or Dismiss with the full answer (result lines, Undo's question). The default wraps the three above.
+    func decide(_ decision: CoachDecision, on proposalID: String) async throws -> CoachProposalUpdate
+    /// Paolo's thumbs on one of Coach's replies (nil clears them).
+    func rate(_ messageID: String, _ rating: ChatFeedbackRating?) async throws
+    /// Past chats, newest first, for the history sheet.
+    func threads() async throws -> [CoachThreadSummary]
+    /// Starts a new empty chat; it becomes the open one.
+    func newThread() async throws -> CoachThread
+    /// Opens a past chat again; it becomes the open one and the next message continues it.
+    func openThread(_ id: String) async throws -> CoachThread
 }
 
 nonisolated extension CoachChatting {
+    func decide(_ decision: CoachDecision, on proposalID: String) async throws -> CoachProposalUpdate {
+        switch decision {
+        case .apply: CoachProposalUpdate(status: try await apply(proposalID))
+        case .undo: CoachProposalUpdate(status: try await undo(proposalID))
+        case .dismiss: CoachProposalUpdate(status: try await dismiss(proposalID))
+        }
+    }
+
     /// A coach that doesn't stream answers in one step.
     func replies(to text: String, after history: [CoachMessage]) -> AsyncThrowingStream<CoachReplyEvent, any Error> {
         AsyncThrowingStream { continuation in
@@ -165,6 +223,16 @@ nonisolated extension CoachChatting {
     }
 
     func fileData(_ id: String) async throws -> Data { throw CoachChatError(message: "No such file.") }
+
+    /// A coach without thumbs keeps them on the phone.
+    func rate(_ messageID: String, _ rating: ChatFeedbackRating?) async throws {}
+
+    /// A coach without history has only the open chat.
+    func threads() async throws -> [CoachThreadSummary] { [] }
+
+    func newThread() async throws -> CoachThread { CoachThread() }
+
+    func openThread(_ id: String) async throws -> CoachThread { try await thread() }
 }
 
 /// Why Coach could not answer, in words for the error row.

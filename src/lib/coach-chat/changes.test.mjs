@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addNote, checkProposalInput, cleanChanges, describeChanges, dropNote, fatigueIssues, isStale, basisOf, newRuleIssues, NOTES_HEADING, planText, simulate } from './changes.mjs';
+import { addNote, asReplacements, checkProposalInput, cleanChanges, nearIds, describeChanges, dropNote, fatigueIssues, isStale, basisOf, newRuleIssues, NOTES_HEADING, planText, simulate } from './changes.mjs';
 
 // Mon 26 Oct 2026: the day Paolo asked to move the heavy lift to Tuesday and run easy with David instead.
 const today = '2026-10-26';
@@ -97,7 +97,7 @@ test('a proposal that breaks a rule goes back once, then shows with the warning'
   const input = { title: 'Lift tomorrow', why: 'Based on your note', changes: [{ op: 'move', id: 'heavy', date: '2026-10-27', startTime: '10:30' }] };
   const first = checkProposalInput(input, plan, 1);
   assert.equal(first.ok, false);
-  assert.match(first.problems.at(-1), /on purpose/);
+  assert.match(first.problems.at(-1), /If a change he asked for causes one, keep it/);
   const second = checkProposalInput(input, plan, 2);
   assert.equal(second.ok, true);
   assert.ok(second.value.warnings.length);
@@ -241,7 +241,10 @@ test('an added lift that copies a missed lift of the same template is refused; a
   // What it should have done: move the missed lift itself to Wednesday (a past workout can move to today or later).
   const moved = checkProposalInput({ title: 'Heavy lift Wed', why: 'x', changes: [{ op: 'move', id: 'heavy', date: '2026-10-28', startTime: '11:00' }] }, p, 2);
   assert.equal(moved.ok, true);
-  assert.equal(checkProposalInput({ title: 'x', why: 'x', changes: [{ op: 'skip', id: 'heavy', reason: 'busy' }] }, p, 2).ok, false);
+  // A past missed workout can also be skipped (it was a travel day) or removed, but not edited.
+  assert.equal(checkProposalInput({ title: 'x', why: 'x', changes: [{ op: 'skip', id: 'heavy', reason: 'travel' }] }, p, 2).ok, true);
+  assert.equal(checkProposalInput({ title: 'x', why: 'x', changes: [{ op: 'remove', id: 'heavy' }] }, p, 2).ok, true);
+  assert.match(checkProposalInput({ title: 'x', why: 'x', changes: [{ op: 'update', id: 'heavy', duration: 30 }] }, p, 2).problems[0], /in the past/);
   // A planned copy later in the week: back to the model once, then a warning on the card.
   const planned = [{ ...lifts[0], date: '2026-10-30', state: 'planned' }, lifts[1]];
   const first = checkProposalInput({ title: 'Second heavy', why: 'x', changes: [add] }, { ...p, rows: planned }, 1);
@@ -250,4 +253,106 @@ test('an added lift that copies a missed lift of the same template is refused; a
   const second = checkProposalInput({ title: 'Second heavy', why: 'x', changes: [add] }, { ...p, rows: planned }, 2);
   assert.equal(second.ok, true);
   assert.ok(second.value.warnings.some((w) => /already planned this week/.test(w)));
+});
+
+test('a skip a new workout replaces on its day is written as a delete, a lone skip stays a skip', () => {
+  const ops = [
+    { op: 'skip', id: 'vo2', reason: 'other' },
+    { op: 'add', date: '2026-10-27', sport: 'ride', startTime: '11:30', title: 'Long ride', duration: 180 },
+    { op: 'skip', id: 'upper', reason: 'busy' },
+  ];
+  assert.deepEqual(asReplacements(ops, rows), [{ op: 'remove', id: 'vo2' }, ops[1], ops[2]]);
+  // An add on another day replaces nothing.
+  const elsewhere = [ops[0], { ...ops[1], date: '2026-10-28' }];
+  assert.deepEqual(asReplacements(elsewhere, rows), elsewhere);
+});
+
+test('a mistyped id comes back with the closest ids from the plan', () => {
+  // 2026-10-30: "jrxyy3q97gpgpzmtr7k4l3bq" came back as jrxyq3gpgpzmtr7k4l3bq, jrxyl3q, jrxyl… and no card was shown.
+  const real = [row('jrxyy3q97gpgpzmtr7k4l3bq', '2026-10-30', '07:30:00', '🏃 10k test', 'run', 'run-test'), ...rows];
+  const { problems } = cleanChanges([{ op: 'move', id: 'jrxyl3q', date: '2026-10-31' }], { rows: real, today });
+  assert.match(problems[0], /did you mean "jrxyy3q97gpgpzmtr7k4l3bq" \(10k test, 2026-10-30\)/);
+  assert.equal(nearIds('zzzzzzzz', rows), '');
+});
+
+test('the week\'s hours (R12) go on the card as a warning and never send the card back', () => {
+  // 2026-11-10: R12 sent the card back and the model added a lift to Sunday, the day Paolo had for a long MTB ride.
+  const week = [
+    row('lift1', '2026-11-11', '07:00:00', 'Travel arms-first', 'strength', 'strength-upper'),
+    row('lift2', '2026-11-13', '13:30:00', 'Hotel gym', 'strength', 'strength-upper'),
+    row('long', '2026-11-14', '09:00:00', 'Long run', 'run', 'run-long', { duration: 105 }),
+    row('ride', '2026-11-15', '09:00:00', 'Long ride', 'ride', 'ride-long', { duration: 300 }),
+  ];
+  const input = { title: 'One lift', why: 'He asked', changes: [{ op: 'remove', id: 'lift2' }] };
+  const first = checkProposalInput(input, { rows: week, today: '2026-11-10' }, 1);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.match(first.value.warnings.join('\n'), /^R12: .*lifting/m);
+});
+
+// Sun 22 Nov 2026: the Paris long run's 88 min run counted for the 20 min "Run to the gym" on Wed 18 Nov.
+const paris = (() => {
+  const today = '2026-11-22';
+  const rows = [
+    row('gym', '2026-11-18', '08:30:00', 'Run to the gym', 'run', 'run-easy', { duration: 20, state: 'done', activityId: '99' }),
+    row('long', '2026-11-18', '09:30:00', 'Long run, Paris', 'run', 'run-long', { duration: 100, state: 'missed' }),
+    row('easy', '2026-11-20', null, 'Easy run', 'run', 'run-easy', { duration: 40, state: 'missed' }),
+    row('next', '2026-11-24', null, 'Easy run', 'run', 'run-easy', { duration: 40 }),
+  ];
+  const activities = [
+    { id: '99', date: '2026-11-18', sport: 'run', name: 'Morning Run', min: 88, km: 15.2, workoutId: 'gym' },
+    { id: '77', date: '2026-11-12', sport: 'run', name: 'Zurich run', min: 40, km: 8, workoutId: null },
+  ];
+  return { rows, today, activities };
+})();
+
+test('link moves a recording to the right workout, on a past day, and names the one that loses it', () => {
+  const { changes, problems } = cleanChanges([{ op: 'link', id: 'long', activity: '99' }], paris);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(changes[0], { op: 'link', id: 'long', activity: '99', name: 'Morning Run', date: '2026-11-18', min: 88, km: 15.2, from: { id: 'gym', title: 'Run to the gym' } });
+  assert.match(describeChanges(changes, paris.rows)[0].detail, /Counts Morning Run · Wed 18 Nov · 88 min · 15.2 km · was on Run to the gym/);
+  const after = simulate(paris.rows, changes);
+  assert.equal(after.find((r) => r.id === 'long').state, 'done');
+  assert.equal(after.find((r) => r.id === 'gym').activityId, null);
+  // The card checks against the workout's recording, not its edits: a done workout is fine.
+  const basis = basisOf(changes, paris.rows);
+  assert.equal(isStale(basis, paris.rows), false);
+  assert.equal(isStale(basis, paris.rows.map((r) => (r.id === 'long' ? { ...r, state: 'done', activityId: '5' } : r))), true);
+});
+
+test('link refuses an unknown activity, another week, the same one and a rest day', () => {
+  const { problems } = cleanChanges([
+    { op: 'link', id: 'long', activity: '123' },
+    { op: 'link', id: 'easy', activity: '77' },
+    { op: 'link', id: 'gym', activity: '99' },
+  ], paris);
+  assert.equal(problems.length, 3);
+  assert.match(problems[0], /no recorded activity 123.*that week has 99 \(Morning Run/);
+  assert.match(problems[1], /another week/);
+  assert.match(problems[2], /already counts/);
+});
+
+test('unlink, done and feel work on done and past workouts; done refuses the future', () => {
+  const { changes, problems } = cleanChanges([
+    { op: 'unlink', id: 'gym' },
+    { op: 'done', id: 'easy' },
+    { op: 'feel', id: 'long', feel: 2, rpe: 7, comment: 'heavy legs' },
+    { op: 'done', id: 'next' },
+  ], paris);
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /still ahead/);
+  assert.deepEqual(changes[0], { op: 'unlink', id: 'gym', activity: '99', name: 'Morning Run' });
+  assert.deepEqual(changes[2], { op: 'feel', id: 'long', item: 'plan:long', date: '2026-11-18', feel: 2, rpe: 7, comment: 'heavy legs' });
+  assert.match(describeChanges(changes, paris.rows)[2].detail, /felt weak · RPE 7/);
+  // A done workout's feel goes on its recording.
+  assert.equal(cleanChanges([{ op: 'feel', id: 'gym', rpe: 3 }], paris).changes[0].item, 'strava:99');
+  // Other changes to a done workout still go back, with what can change instead.
+  assert.match(cleanChanges([{ op: 'update', id: 'gym', title: 'x' }], paris).problems[0], /op: "link"/);
+});
+
+test('planText says which recordings were linked by hand; the activities show what each counts for', async () => {
+  const { activitiesText } = await import('./changes.mjs');
+  const text = activitiesText(paris.activities, paris.rows, paris.today);
+  assert.match(text, /99 {2}2026-11-18 Wed {2}Morning Run \(run, 88 min · 15\.2 km\) {2}\[counts for Run to the gym \(gym\)\]/);
+  assert.match(text, /\[counts for no workout\]/);
+  assert.match(planText([{ ...paris.rows[1], state: 'done', activityId: '99', pinned: true }], paris.today), /DONE, activity 99 \(linked by hand\)/);
 });

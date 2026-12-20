@@ -1,6 +1,7 @@
 import KoboComponents
 import KoboTokens
 import SwiftUI
+import WidgetKit
 
 /// The app shell: the tab bar once the data is ready, or an error when the database could not be opened. Turning
 /// practice mode on or off opens other data, and the shell starts over on it.
@@ -48,7 +49,7 @@ private struct AppShell: View {
     var body: some View {
         Group {
             if isReady {
-                TabShell(tabs: tabs, selection: tabSelection, showsAccessory: underwayBar != nil) { tab in
+                TabShell(tabs: tabs, selection: tabSelection, showsAccessory: showsWorkoutBar) { tab in
                     TabStack(
                         tab: tab,
                         dependencies: dependencies,
@@ -56,8 +57,8 @@ private struct AppShell: View {
                         options: options
                     )
                 } accessory: {
-                    // The workout under way, to go back to it after leaving the Workout screen. The tab bar, and this
-                    // with it, hides on pushed pages, the Workout screen among them.
+                    // The workout under way, to go back to it after leaving the Workout screen. Hidden on pushed
+                    // pages, the Workout screen among them, like the tab bar (`showsWorkoutBar`).
                     if let bar = underwayBar {
                         ActiveWorkoutAccessory(bar: bar) { dependencies.tabs.openWorkout(bar.sessionID) }
                     }
@@ -94,16 +95,28 @@ private struct AppShell: View {
                 open(url)
             }
             attachPush()
+            syncReminders()
             isReady = true
             await syncCoordinator.launched()  // after the tabs show: logging never waits for the network
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .background, options.dataSource == .device {
+                WidgetCenter.shared.reloadAllTimelines()  // the Coach widget shows what was just logged or moved
+            }
             guard phase == .active else { return }
             dependencies.incomingNotes.checkInbox()
             dependencies.push?.registrar.refresh()  // the permission may have changed in iOS Settings
+            syncReminders()
             Task { await syncCoordinator.sceneBecameActive() }
         }
         .onOpenURL { url in open(url) }
+    }
+
+    /// Schedules the Coach chat's reminders on this phone (`CoachReminders`); a reminder set on the web rings once Lift
+    /// has opened since.
+    private func syncReminders() {
+        guard let reminders = dependencies.push?.reminders else { return }
+        Task { await reminders.sync() }
     }
 
     /// Routes a `lift://` link. After a sync link, Settings shows, where the Sync row says how the first sync went.
@@ -129,6 +142,11 @@ private struct AppShell: View {
     /// The workout under way for the bar above the tab bar; nil while none is.
     private var underwayBar: ActiveWorkoutBar? { dependencies.workoutActivity.underway.bar }
 
+    /// The workout bar shows while a workout is under way and the selected tab shows its root. Hidden explicitly on
+    /// pushed pages: hiding the tab bar alone lets iOS bring the accessory back over the Workout screen after a return
+    /// to the app, stacked under the rest dock.
+    private var showsWorkoutBar: Bool { underwayBar != nil && !dependencies.tabs.showsPushedPage }
+
     /// The tab bar's selection: the shared `TabSwitcher`, so screens can switch tabs too.
     private var tabSelection: Binding<AppTab> {
         let tabs = dependencies.tabs
@@ -149,7 +167,7 @@ private struct AppShell: View {
     private var tabs: [KoboTab<AppTab>] {
         [
             KoboTab("Week", systemImage: AppTab.week.systemImage, value: .week),
-            KoboTab("Today", systemImage: AppTab.today.systemImage, value: .today),
+            KoboTab("Fitness", systemImage: AppTab.today.systemImage, value: .today),
             KoboTab("Coach", systemImage: AppTab.coach.systemImage, value: .coach),
             KoboTab("Lift", systemImage: AppTab.lift.systemImage, value: .lift),
             KoboTab("Settings", systemImage: AppTab.settings.systemImage, value: .settings),

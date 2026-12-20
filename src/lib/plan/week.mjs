@@ -22,11 +22,22 @@ export function todayIn(timeZone, now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** Sport ids a plan workout can name outright (its activity_type); 'other' and 'rest' fall through to the words. */
+const NAMED = new Set(['run', 'ride', 'hike', 'walk', 'swim', 'strength', 'yoga']);
+
 /** A sport id from design/sports.json (run, ride, hike, walk, swim, strength, yoga, rest, other), from a plan
- * workout's type and title. */
+ * workout's sport, type and title. A rest day first (an adapt keeps the old sport), then the sport the plan names,
+ * then the workout type ("run-easy", "strength-heavy"), and only then the title's words: "Easy run to the gym" is a
+ * run, not a lift, so it never takes the gym's strength recording. */
 export function sportOf(w) {
   const t = `${w.workoutType ?? ''} ${w.sport ?? ''} ${w.title ?? ''}`.toLowerCase();
-  if (/rest|off day/.test(t) && !/interval/.test(t)) return 'rest';
+  if (/\brest\b|off day/.test(t) && !/interval/.test(t)) return 'rest';
+  const named = String(w.sport ?? '').toLowerCase();
+  if (NAMED.has(named)) return named;
+  const type = String(w.workoutType ?? '').toLowerCase();
+  if (/^run-|-run$/.test(type)) return 'run';
+  if (/^ride-|-ride$|-bike$/.test(type)) return 'ride';
+  if (/^strength/.test(type)) return 'strength';
   if (/\bski\b/.test(t)) return 'other'; // a ski tour matches Strava's BackcountrySki, which is "other" too
   if (/strength|lift|barbell|dumbbell|gym|squat/.test(t)) return 'strength';
   if (/swim/.test(t)) return 'swim';
@@ -64,8 +75,24 @@ export function isHard(w) {
   return /vo2|threshold|interval|tempo|race|sweet.?spot|test-10k|10k test/i.test(`${w.workoutType ?? ''} ${w.title ?? ''}`);
 }
 
-/** Endurance sports: one can stand in for another on the day (a run instead of a spin). */
+/** Endurance sports. */
 const CARDIO = new Set(['run', 'ride', 'hike', 'walk', 'swim']);
+
+/** Which done sports can stand in for a planned one on the day. Training sessions stand in for each other (a run
+ * instead of the spin); a hike or a walk only for a planned hike or walk. A hike is never a run: it stays its own
+ * activity and the planned run stays open (missed once the day is over), on the web and the phone alike. */
+const STANDS_IN = {
+  run: new Set(['run', 'ride', 'swim']),
+  ride: new Set(['run', 'ride', 'swim']),
+  swim: new Set(['run', 'ride', 'swim']),
+  hike: new Set(['hike', 'walk']),
+  walk: new Set(['hike', 'walk']),
+};
+
+/** Whether an activity of sport `done` can count for a planned workout of sport `planned` as a swap. */
+export function canStandIn(planned, done) {
+  return Boolean(STANDS_IN[planned]?.has(done));
+}
 
 /** The Strava activity a match holds: the match itself, or the watch activity next to a Lift session. */
 export function matchActivityId(match) {
@@ -73,11 +100,17 @@ export function matchActivityId(match) {
   return match.source === 'strava' ? match.id : match.activityId ?? null;
 }
 
+/** A workout's `pinnedActivityId` that says no recording counts for it (Coach chat's unlink). */
+export const NO_ACTIVITY = 'none';
+
 /**
  * Status for each workout: done (an activity or Lift session on that day matches its sport, or cardio of another
- * sport stands in for it: `swapped`), skipped,
+ * training sport stands in for it: `swapped`, see canStandIn), skipped,
  * missed (a past day with no match), today, or planned. Each activity matches at most one workout. A strength
  * workout matches its Lift session and also the day's Strava strength activity (the watch), as `activityId`.
+ * A workout with `pinnedActivityId` (training_plan_activities.strava_activity_id, set from Coach chat) takes that
+ * Strava activity before anything else matches (`pinned: true`), whatever its day or sport; NO_ACTIVITY ('none')
+ * means nothing counts for it. A pinned workout never matches by day, so a wrong guess can be put right for good.
  *
  * @param {Array<object>} workouts
  * @param {Array<{ id: string, date: string, sport: string, name: string }>} activities  Strava, by local day
@@ -105,7 +138,20 @@ export function matchWeek(workouts, activities, liftSessions, today) {
     (a, b) => a.date.localeCompare(b.date) || (a.liftSessionId ? 1 : 0) - (b.liftSessionId ? 1 : 0) || (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
   );
   const matches = new Map();
+  const pinOf = (w) => (w.pinnedActivityId ? String(w.pinnedActivityId) : null);
+  // Pinned first: a pinned activity is that workout's, so no guess by day takes it.
   for (const w of ordered) {
+    const pin = pinOf(w);
+    if (!pin) continue;
+    const act = pin === NO_ACTIVITY ? null : activities.find((a) => String(a.id) === pin && !used.has(`strava:${a.id}`));
+    if (act) {
+      used.add(`strava:${act.id}`);
+      const swapped = act.sport !== sportOf(w);
+      matches.set(w.id, { source: 'strava', id: act.id, name: act.name, pinned: true, ...(swapped ? { swapped: true, sport: act.sport } : {}) });
+    } else matches.set(w.id, null);
+  }
+  for (const w of ordered) {
+    if (pinOf(w)) continue;
     const sport = sportOf(w);
     let match = null;
     if (w.status !== 'skipped' && sport !== 'rest') {
@@ -136,8 +182,9 @@ export function matchWeek(workouts, activities, liftSessions, today) {
   // A swap: cardio of another sport counts for the day's open cardio workout (a run instead of the spin). Only after
   // every same-sport match, so a run never takes a planned run's activity. Never for a lift or a rest day.
   for (const w of ordered) {
-    if (matches.get(w.id) || w.status === 'skipped' || w.status === 'done' || !CARDIO.has(sportOf(w))) continue;
-    const act = activities.find((a) => a.date === w.date && CARDIO.has(a.sport) && !used.has(`strava:${a.id}`));
+    if (matches.get(w.id) || pinOf(w) || w.status === 'skipped' || w.status === 'done' || !CARDIO.has(sportOf(w))) continue;
+    const planned = sportOf(w);
+    const act = activities.find((a) => a.date === w.date && canStandIn(planned, a.sport) && !used.has(`strava:${a.id}`));
     if (act) {
       used.add(`strava:${act.id}`);
       matches.set(w.id, { source: 'strava', id: act.id, name: act.name, swapped: true, sport: act.sport });

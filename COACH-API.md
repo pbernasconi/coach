@@ -12,11 +12,15 @@ Coach is the only source of truth; every client reads or writes through these ro
 | `POST/DELETE /api/app/push/devices`, `POST /api/app/push/opened`, `GET/PUT /api/app/push/preferences`, `POST /api/app/push/test` | `Bearer LIFT_SYNC_TOKEN` | Lift | Push notifications: the device token, taps, the category switches, a test push (lift/PUSH.md) |
 | `GET /api/app/health?tz=&days=30\|90` | `Bearer LIFT_SYNC_TOKEN` | Lift | The Health page for the Today tab: Garmin line, readiness, vitals, trends, body, labs (lift/APP-API.md, "Health") |
 | `PUT /api/app/feedback` | `Bearer LIFT_SYNC_TOKEN` | Lift | How a workout felt: feel, RPE, comment (workout_feedback; lift/APP-API.md, "Feedback") |
+| `GET /api/plan/draft?id=` | Clerk (the owner) | the planning screen | The draft Coach is writing, every 0.7 s: status, its text, notes, decisions and sessions so far (`DraftSoFar`, `planner-week.ts`) |
 | `PUT /api/app/plan/{id}/date`, `DELETE /api/app/plan/{id}` | `Bearer LIFT_SYNC_TOKEN` | Lift | Move a planned workout to another day, or delete it; refused for a done one; pushes Google Calendar (lift/APP-API.md, "Move a workout", "Delete a workout") |
 | `POST /api/app/plan` | `Bearer LIFT_SYNC_TOKEN` | Lift | Add a planned workout (the web's "+"); pushes Google Calendar (lift/APP-API.md, "Add a workout") |
 | `GET /api/app/coach`, `POST /api/app/coach/messages`, `POST /api/app/coach/files`, `GET /api/app/coach/files/{id}`, `POST /api/app/coach/proposals/{id}/apply\|undo\|dismiss` | `Bearer LIFT_SYNC_TOKEN` | Lift | The Coach tab: talk to Coach (Claude API), which proposes plan changes; Apply runs the plan writes and pushes Google Calendar (lift/APP-API.md, "Coach") |
+| `GET /api/coach`, `GET/POST /api/coach/threads`, `POST /api/coach/threads/{id}`, `POST /api/coach/messages` (always streams), `PUT /api/coach/messages/{id}/feedback`, `POST /api/coach/files`, `GET /api/coach/files/{id}`, `POST /api/coach/proposals/{id}/apply\|undo\|dismiss` | Clerk session (owner) | Web | The web Coach chat (the nav's Coach panel and `/coach`): the same handlers and bodies as `/api/app/coach…`, without the reply push (`src/lib/coach-chat/web-route.ts`, `src/components/coach-chat/`) |
 | `POST /api/lift/enroll` | one-time code | Lift | `{ code }` → `{ token }`; codes come from Settings → Lift (`lift://sync?code=…`, 15 min, single use) |
-| `GET/POST /api/webhooks/strava` | Strava verify token / athlete id | Strava | Subscription check; a new or edited activity is stored in full at once (detail, streams, weather, TSS: `src/lib/strava-sync/ingest.mjs`), then the workout notice; delete |
+| `GET/POST /api/webhooks/strava` | Strava verify token / athlete id | Strava | Subscription check; a new or edited activity is stored in full at once (detail, streams, weather, TSS: `src/lib/strava-sync/ingest.mjs`), then the workout notice and the workout review; delete |
+| `PUT /api/app/activities/{id}/review`, `POST /api/activities/{id}/review` | `Bearer LIFT_SYNC_TOKEN` / Clerk session | Lift, the web activity page | Write the workout review now (plan against done, Claude's coaching) and answer with it (lift/APP-API.md, "Workout review") |
+| `GET /api/cron/reviews` | `Bearer CRON_SECRET` | GitHub Actions (Sync, hourly) | One missing workout review of the last two days' runs and rides |
 | `GET /api/cron/strava` | `Bearer CRON_SECRET` | Vercel cron (daily), GitHub Actions (every 3 h) | Strava sync, the backup for the webhook; fills in 15 older activities without detail, streams or weather |
 | `GET /api/cron/lift-pending` | `Bearer CRON_SECRET` | GitHub Actions (Sync, hourly) | Count of gym lifts from today on with a Lift template and no Lift session; Sync starts plan-apply.yml when it is above 0 |
 | `GET /api/cron/calendar` | `Bearer CRON_SECRET` | GitHub Actions (every 30 min) | Google Calendar sync (every calendar in Settings) |
@@ -66,8 +70,8 @@ The Garmin job's side of the planned runs (`scripts/garmin/workouts.py`). Bearer
 `{ from, to, ops: [{ op: 'create' | 'update' | 'delete', activityId, hash, date, workout, remote }] }` for the next
 14 days: `workout` is Garmin workout JSON (`src/lib/workouts/garmin.mjs`), `remote` is what Garmin has now
 (`{ workoutId, scheduleId, date }`). POST takes `{ results: [{ activityId, op, ok, error?, hash, remote }] }` (at most
-200) and stores them in `workout_syncs`. Indoor rides go to Zwift from the Mac (`scripts/zwift-workouts.mjs`), not
-through an API.
+200) and stores them in `workout_syncs`. Every planned ride goes to Zwift through intervals.icu (`/api/cron/workouts`),
+not through this route.
 
 ## Health
 
@@ -76,7 +80,10 @@ Daily vitals and lab results. They are shown on `/health`, and `scripts/health-p
   metric with `source: "garmin"`.
 - **Apple Health**: the Lift app can push in the same way later.
 - **Bathroom scale**: an ESP32 bridge (`devices/scale-bridge/`) reads the Renpho Elis 1 over Bluetooth and posts
-  `weight_kg` and `body_fat_pct` with the Lift token and `source: "Renpho Elis 1 (scale bridge)"`.
+  `weight_kg` and `body_fat_pct` with the Lift token and `source: "Renpho Elis 1 (scale bridge)"`. Every 15 minutes
+  and after each scale session it also posts its health to `POST /api/vitals/sync/bridge` (same token; firmware,
+  uptime, restart reason, Wi-Fi signal, the last session's result and log), kept in `users.settings.scaleBridge`.
+  Settings shows it, and a status warning appears when the bridge stops reporting (2 hours: Settings, a day: banner).
 - **Lab results**: they come from Function Health. The "Function Health sync" workflow (by hand, after new results)
   runs `scripts/function-sync.mjs`, which posts to `POST /api/vitals/function`. `/labs` (`scripts/labs-import.mjs`)
   still imports a PDF.

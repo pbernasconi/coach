@@ -21,6 +21,48 @@ nonisolated struct LiveCoachChat: CoachChatting {
         try await reply(to: text, files: [])
     }
 
+    /// `PUT /api/app/coach/messages/{id}/feedback`.
+    func rate(_ messageID: String, _ rating: ChatFeedbackRating?) async throws {
+        let id = messageID.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? messageID
+        let body = rating.map { #"{"rating":"\#($0.rawValue)"}"# } ?? #"{"rating":null}"#
+        do {
+            _ = try await client.send("PUT", "api/app/coach/messages/\(id)/feedback", body: Data(body.utf8))
+        } catch let error as SyncTransportError {
+            throw CoachChatError(message: Self.words(for: error))
+        }
+    }
+
+    /// `GET /api/app/coach/threads`.
+    func threads() async throws -> [CoachThreadSummary] {
+        do {
+            let data = try await client.get("api/app/coach/threads")
+            return try Self.decoder.decode(CoachWire.Threads.self, from: data).threads.map(CoachWire.summary)
+        } catch let error as SyncTransportError {
+            throw CoachChatError(message: Self.words(for: error))
+        } catch is DecodingError {
+            throw CoachChatError(message: Self.words(for: .invalidResponse))
+        }
+    }
+
+    /// `POST /api/app/coach/threads`: a new empty chat.
+    func newThread() async throws -> CoachThread { try await postThread("api/app/coach/threads") }
+
+    /// `POST /api/app/coach/threads/{id}`: a past chat becomes the open one.
+    func openThread(_ id: String) async throws -> CoachThread {
+        try await postThread("api/app/coach/threads/\(id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id)")
+    }
+
+    private func postThread(_ path: String) async throws -> CoachThread {
+        do {
+            let data = try await client.send("POST", path, body: Data("{}".utf8))
+            return CoachWire.thread(try Self.decoder.decode(CoachWire.Thread.self, from: data))
+        } catch let error as SyncTransportError {
+            throw CoachChatError(message: Self.words(for: error))
+        } catch is DecodingError {
+            throw CoachChatError(message: Self.words(for: .invalidResponse))
+        }
+    }
+
     /// The message's body: its words and the ids of its uploads (lift/APP-API.md, "Coach").
     private struct Outgoing: Encodable {
         let text: String
@@ -147,6 +189,24 @@ nonisolated struct LiveCoachChat: CoachChatting {
     func undo(_ proposalID: String) async throws -> ChatActionStatus { try await act("undo", on: proposalID) }
 
     func dismiss(_ proposalID: String) async throws -> ChatActionStatus { try await act("dismiss", on: proposalID) }
+
+    func decide(_ decision: CoachDecision, on proposalID: String) async throws -> CoachProposalUpdate {
+        let id = proposalID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? proposalID
+        let (action, body): (String, String) =
+            switch decision {
+            case .apply: ("apply", "{}")
+            case .undo(let partial): ("undo", partial ? #"{"partial":true}"# : "{}")
+            case .dismiss: ("dismiss", "{}")
+            }
+        do {
+            let data = try await client.send("POST", "api/app/coach/proposals/\(id)/\(action)", body: Data(body.utf8))
+            return CoachWire.update(try Self.decoder.decode(CoachWire.ProposalAnswer.self, from: data))
+        } catch SyncTransportError.rejected(status: 409) {
+            // The card went stale or isn't open: the thread has its status and, on a refused Apply, why.
+            let card = try await thread().messages.compactMap(\.proposal).first { $0.id == proposalID }
+            return CoachProposalUpdate(status: card?.status ?? .expired, result: card?.result ?? [])
+        }
+    }
 
     /// One card action. A 409 (the card is no longer open, or went stale) reads the thread again for its status.
     private func act(_ action: String, on proposalID: String) async throws -> ChatActionStatus {

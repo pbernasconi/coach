@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adaptForFeel, addDays, isHard, matchActivityId, matchWeek, mondayOf, sportOf, sportOfStrava, undoAdapts } from './week.mjs';
+import { adaptForFeel, addDays, isHard, matchActivityId, canStandIn, matchWeek, mondayOf, sportOf, sportOfStrava, undoAdapts, NO_ACTIVITY } from './week.mjs';
 
 const MON = '2026-10-19';
 const day = (n) => addDays(MON, n);
@@ -77,6 +77,76 @@ test('matchWeek: a run instead of the spin and the lift counts for the spin only
   });
   assert.equal(result.get('heavy').status, 'missed'); // a run never counts as a lift
   assert.equal(matchActivityId(result.get('spin').match), 'r1');
+});
+
+test('matchWeek: a hike never counts for the planned long run (Sat Nov 14, Zurich)', () => {
+  const ws = [
+    w('long', 0, 'Long run (Zurich)', { sport: 'run', workoutType: 'long-run', duration: 100, tss: 90 }),
+    w('stretch', 0, 'Back & hip stretch', { sport: 'yoga', duration: 10, tss: 7 }),
+  ];
+  const acts = [{ id: 'h1', date: day(0), sport: 'hike', name: 'Afternoon Hike' }];
+  const today = matchWeek(ws, acts, [], day(0));
+  assert.equal(today.get('long').status, 'today'); // still open: the hike is its own activity
+  assert.equal(today.get('long').match, null);
+  assert.equal(matchWeek(ws, acts, [], day(1)).get('long').status, 'missed');
+  // A run that day still counts, with the hike left over as its own activity.
+  const both = matchWeek(ws, [...acts, { id: 'r1', date: day(0), sport: 'run', name: 'Evening Run' }], [], day(1));
+  assert.deepEqual(both.get('long').match, { source: 'strava', id: 'r1', name: 'Evening Run' });
+});
+
+test('canStandIn: training sports swap with each other, a hike or walk only with a hike or walk', () => {
+  for (const planned of ['run', 'ride', 'swim']) {
+    for (const done of ['run', 'ride', 'swim']) assert.equal(canStandIn(planned, done), true, `${done} for ${planned}`);
+    for (const done of ['hike', 'walk', 'strength', 'yoga', 'other']) assert.equal(canStandIn(planned, done), false, `${done} for ${planned}`);
+  }
+  assert.equal(canStandIn('hike', 'walk'), true);
+  assert.equal(canStandIn('walk', 'hike'), true);
+  assert.equal(canStandIn('hike', 'run'), false); // a run is not the hike that was planned either
+  assert.equal(canStandIn('strength', 'run'), false);
+  assert.equal(canStandIn('rest', 'walk'), false);
+});
+
+test('matchWeek: a walk never counts for a ride or a swim, a walk counts for a planned hike', () => {
+  const ws = [
+    w('ride', 0, 'Easy ride', { sport: 'ride', duration: 60 }),
+    w('swim', 1, 'Easy swim', { sport: 'swim', duration: 30 }),
+    w('hike', 2, 'Hike with Nico', { sport: 'hike', duration: 120 }),
+  ];
+  const acts = [
+    { id: 'w1', date: day(0), sport: 'walk', name: 'Morning Walk' },
+    { id: 'w2', date: day(1), sport: 'walk', name: 'Walk' },
+    { id: 'w3', date: day(2), sport: 'walk', name: 'Long Walk' },
+  ];
+  const result = matchWeek(ws, acts, [], day(3));
+  assert.equal(result.get('ride').status, 'missed');
+  assert.equal(result.get('swim').status, 'missed');
+  assert.deepEqual(result.get('hike').match, { source: 'strava', id: 'w3', name: 'Long Walk', swapped: true, sport: 'walk' });
+});
+
+test('sportOf: the sport the plan names wins over the words of the title', () => {
+  assert.equal(sportOf({ title: 'Easy run to the gym', sport: 'run', workoutType: 'easy' }), 'run');
+  assert.equal(sportOf({ title: 'Easy run to the gym', workoutType: 'run-easy' }), 'run');
+  assert.equal(sportOf({ title: 'Ride to the gym', sport: 'ride' }), 'ride');
+  assert.equal(sportOf({ title: 'Heavy barbell', sport: 'strength' }), 'strength');
+  assert.equal(sportOf({ title: 'Rest (instead of Easy run)', sport: 'run', workoutType: 'rest' }), 'rest'); // an adapt
+  assert.equal(sportOf({ title: 'Forest run', sport: 'other' }), 'run'); // "forest" is not a rest day
+  assert.equal(sportOf({ title: 'Ski tour', sport: 'other' }), 'other');
+});
+
+test('matchWeek: the gym recording never counts for the run to the gym (Tue Oct 27)', () => {
+  const ws = [
+    w('run', 0, 'Easy run to the gym', { sport: 'run', workoutType: 'easy', intensity: 'easy', duration: 56, tss: 12 }),
+    w('heavy', 0, 'Heavy barbell', { sport: 'strength', workoutType: 'strength-heavy', liftSessionId: 'L1' }),
+  ];
+  const acts = [{ id: 'g1', date: day(0), sport: 'strength', name: 'Lunch Weight Training' }];
+  const result = matchWeek(ws, acts, [{ id: 'L1', date: day(0), name: 'Heavy barbell', setsLogged: 17 }], day(1));
+  assert.equal(result.get('run').status, 'missed');
+  assert.equal(result.get('run').match, null);
+  assert.deepEqual(result.get('heavy').match, { source: 'lift', id: 'L1', name: 'Heavy barbell', activityId: 'g1' });
+  // With the run done too, each recording goes to its own workout.
+  const both = matchWeek(ws, [...acts, { id: 'r1', date: day(0), sport: 'run', name: 'Run' }], [{ id: 'L1', date: day(0), name: 'Heavy barbell', setsLogged: 17 }], day(1));
+  assert.equal(both.get('run').match.id, 'r1');
+  assert.equal(both.get('heavy').match.activityId, 'g1');
 });
 
 test('matchWeek: same sport wins before a swap, and a swap needs an activity left over', () => {
@@ -232,4 +302,26 @@ test('matchWeek: a fresh session goes to the workout with no session of its own,
   const result = matchWeek(ws, [], [{ id: 'up', date: day(0), name: 'Upper A', setsLogged: 18 }], day(2));
   assert.equal(result.get('upper').match.id, 'up');
   assert.equal(result.get('calf').match, null);
+});
+
+test('matchWeek: a pinned activity wins over the guess by day (Paris long run, Wed 18 Nov)', () => {
+  const ws = [
+    { id: 'gym', date: '2026-11-18', title: 'Run to the gym', sport: 'run', status: 'planned', sortOrder: 0 },
+    { id: 'long', date: '2026-11-18', title: 'Long run, Paris', sport: 'run', status: 'planned', sortOrder: 1 },
+  ];
+  const acts = [{ id: '99', date: '2026-11-18', sport: 'run', name: 'Morning Run' }];
+  const guess = matchWeek(ws, acts, [], '2026-11-22');
+  assert.equal(guess.get('gym').match.id, '99');
+  assert.equal(guess.get('long').status, 'missed');
+  const pinned = matchWeek([ws[0], { ...ws[1], pinnedActivityId: '99' }], acts, [], '2026-11-22');
+  assert.deepEqual(pinned.get('long'), { status: 'done', match: { source: 'strava', id: '99', name: 'Morning Run', pinned: true } });
+  assert.equal(pinned.get('gym').status, 'missed');
+  // A pin on another day and sport counts as a swap; 'none' keeps a workout from matching anything.
+  const ride = matchWeek([{ ...ws[0], date: '2026-11-17', pinnedActivityId: '99' }], acts, [], '2026-11-22');
+  assert.equal(ride.get('gym').status, 'done');
+  const none = matchWeek([{ ...ws[0], pinnedActivityId: NO_ACTIVITY }, ws[1]], acts, [], '2026-11-22');
+  assert.equal(none.get('gym').status, 'missed');
+  assert.equal(none.get('long').match.id, '99');
+  // A skipped workout pinned to a recording is done.
+  assert.equal(matchWeek([{ ...ws[1], status: 'skipped', pinnedActivityId: '99' }], acts, [], '2026-11-22').get('long').status, 'done');
 });

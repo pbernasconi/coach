@@ -135,6 +135,7 @@ nonisolated public enum CatalogComponent: String, CaseIterable, Identifiable, Se
     case miniPlayerBar = "MiniPlayerBar"
     // Navigation
     case appHeader = "AppHeader"
+    case toolbarPill = "ToolbarPill"
     case headerButton = "HeaderButton"
     case headerProfileButton = "HeaderProfileButton"
     case countBadge = "CountBadge"
@@ -194,12 +195,22 @@ nonisolated public enum CatalogComponent: String, CaseIterable, Identifiable, Se
     case chatTypingIndicator = "ChatTypingIndicator"
     case chatToolStatus = "ChatToolStatus"
     case chatActionCard = "ChatActionCard"
+    case chatChangeCard = "ChatChangeCard"
     case chatPromptSuggestions = "ChatPromptSuggestions"
     case chatTimestamp = "ChatTimestamp"
     case chatErrorRow = "ChatErrorRow"
     case chatEmbedCard = "ChatEmbedCard"
     case chatAttachmentStrip = "ChatAttachmentStrip"
     case chatAttachSheet = "ChatAttachSheet"
+    case chatThoughtRow = "ChatThoughtRow"
+    case chatFeedbackRow = "ChatFeedbackRow"
+    case chatQuestionCard = "ChatQuestionCard"
+    case chatQuestions = "ChatQuestions"
+    case chatQuickReplies = "ChatQuickReplies"
+    case chatBreakdownCard = "ChatBreakdownCard"
+    case chatGreeting = "ChatGreeting"
+    case chatPromptCards = "ChatPromptCards"
+    case chatGlow = "ChatGlow"
 
     public var id: String { rawValue }
 

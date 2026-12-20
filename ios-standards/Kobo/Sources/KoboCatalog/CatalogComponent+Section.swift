@@ -39,7 +39,7 @@ extension CatalogComponent {
             .pinnedFooter, .backdropSheet,
             .sheetHeader, .dayStrip, .segmentedProgress, .miniPlayerBar, .tileGrid:
             .layout
-        case .appHeader, .headerButton, .headerProfileButton, .countBadge, .tabShell, .textLink:
+        case .appHeader, .headerButton, .headerProfileButton, .countBadge, .tabShell, .textLink, .toolbarPill:
             .navigation
         case .sheet, .modalPage, .inputModal, .infoButton, .infoSheet:
             .overlays
@@ -60,8 +60,10 @@ extension CatalogComponent {
             .reviewDisclosure, .outcomeScaffold, .primerPage, .updateGateScreen:
             .flows
         case .chatTranscript, .chatComposer, .chatMessageBubble, .chatReply, .chatTypingIndicator, .chatToolStatus,
-            .chatActionCard, .chatPromptSuggestions, .chatTimestamp, .chatErrorRow, .chatEmbedCard,
-            .chatAttachmentStrip, .chatAttachSheet:
+            .chatActionCard, .chatChangeCard, .chatPromptSuggestions, .chatTimestamp, .chatErrorRow, .chatEmbedCard,
+            .chatAttachmentStrip, .chatAttachSheet, .chatThoughtRow, .chatFeedbackRow, .chatQuestionCard,
+            .chatQuestions, .chatQuickReplies,
+            .chatBreakdownCard, .chatGreeting, .chatPromptCards, .chatGlow:
             .chat
         }
     }

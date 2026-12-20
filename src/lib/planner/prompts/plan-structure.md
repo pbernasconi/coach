@@ -97,16 +97,38 @@ Zones: prescribe by HR for all but Z5 (HR needs ~5 min at wattage to settle); ca
 - 30–90 min Z1/Z2 (bike mostly Z2; run Z1/low Z2) + strides/sprints. Recover for the next workout.
 
 ### Gym Lift (heavy)
-- Warm up circuit × 3: 15 stair climbers, 5 air squats, 5 burpees, 10 split jumps, 60 s rest
+- Warm-up: Lift plans it into every lift (Paolo, 2026-11-23): 5 min easy cardio (the run to the gym counts), 4 prep
+  moves (no jumps while the Achilles is sore), then warm-up sets up to the first working weight. Don't write it out.
 - 3 × 5: squat, Bulgarian split squats, single-leg RDL, weighted calf raises, [optional] pullups
 - 3–5 reps, work to 3 × 5 at a weight then add weight, 3–5 min rest
-- Short on time: squat + calf raise only
+- Short on time: squat + calf raise + curls only
+- Curls every lift (Paolo, 2026-11-02): see "Curls in every lift" below.
+
+### Curls in every lift (Paolo, 2026-11-02)
+
+Every lift has a biceps curl: dumbbell curl 3 × 10–12, slow 3 s down (one exercise in every template, so its
+history and progression are shared). The Lift templates carry it, so a gym lift gets it from its template. A shortened lift
+keeps its curls, and so does a home lift in place of a gym one (the Arm finisher's dumbbell curl counts).
+
+### Travel arms-first lifts (Paolo, 2026-11-10)
+
+The travel lifts, 60 min, arms first and legs after, each set to 1–2 reps in reserve (light dumbbells and bands build
+muscle when sets go close to failure; slow the lowering to 3–4 s when the weights are light). Lift templates
+`Travel arms-first (dumbbells)` (hotel or day-pass gym) and `Travel arms-first (bands)` (the room: a light and a
+heavy loop band and a door-anchor tube band).
+- Dumbbells: dumbbell curl 3 × 10–12 (3 s down) · overhead dumbbell triceps extension 3 × 12 · hammer curl 3 × 12 ·
+  dumbbell bench press 3 × 8–12 · one-arm dumbbell row 3 × 10 · Bulgarian split squat 3 × 8–10 · single-leg Romanian
+  deadlift 3 × 8 · dumbbell lateral raise 2 × 15.
+- Bands: band curl 4 × 15 · band overhead triceps extension 3 × 15 · push-up (feet raised) 3 × 12–20 · band row
+  3 × 15 · band pushdown 3 × 20 · rear-foot-elevated split squat 3 × 12 · single-leg hip thrust 3 × 12 · band
+  lateral raise 2 × 20.
 
 ### Hotel Lift (power focus)
 - ~50% 1RM, explosive intent, 60–90 s rest, not to failure
-- Same warm-up circuit × 3
+- The warm-up Lift plans (easy cardio, prep moves, a light feeler set)
 - Explosive: box split jump 3 × 5, box jump from seated × 3 (unweighted)
 - Main: hamstring curl (ball) or single-leg DB RDL 3 × 8; pistol squat 3 × 8 (band-assisted OK); single-leg calf raise 3 × 8
+- Dumbbell curl 3 × 10–12
 
 ### Home mini sessions (no gym; from the coach's TrainingPeaks library)
 
@@ -116,6 +138,8 @@ a lift when the week is short. No Lift template: the exercise lines below ARE th
 workout's `description` exactly in this form (`1) Name 3x8: cue`), one per line, so Coach can make the Lift session
 from them and every set can be logged (web "Log sets", phone Start workout). Holds and foam rolling stay plain lines
 (no `NxM`), so they are not counted as sets. `activityType` strength; `workoutType` `strength-home` or `mobility`.
+A week plan names the session in `routine` instead (`knee-calf-mini`, `arm-finisher`, `mobility-mini`,
+`running-knee-strength`, `mobility`) and Coach writes the lines.
 
 **Running Knee Strength** (coach's, ~40 min, 30 sets). Knees and calves for running.
 1) Dumbbell Bulgarian split squat 3x8: each leg.
@@ -183,7 +207,8 @@ clinic's latest sheets were given in person, so update these when he has a new o
   loads the same legs) and never before a run. Physio A, the heavy calf work, not the day before a run workout or the
   long run; the day after the long run is good. 15–25 min.
 - **Format.** As the home mini sessions: `activityType` strength, `workoutType` `strength-home`, the title starts with
-  "🩹 Physio" (the plan check counts sessions by that word), the numbered lines copied into `description` as written.
+  "🩹 Physio" (the plan check counts sessions by that word), the numbered lines copied into `description` as written
+  (a week plan names it in `routine` instead: `physio-a`, `physio-b`).
   The names are the bodyweight ones below, not the gym's ("Standing calf raise" is the calf machine in Lift), so these
   sets keep their own history.
 - **Load.** Tendon rehab is slow and heavy: add weight (a dumbbell in the hand on that side) when the last 2 reps of a
@@ -218,7 +243,7 @@ day until he says to stop; the coach checks with him on 2026-11-16.
 - **Where.** Straight after the day's session as one block (after the physio on a physio day), or alone on a rest
   day. Never hours apart from another session.
 - **Format.** `activityType` strength, `workoutType` `mobility`, title "🧘 Back & hip stretch", the lines below copied
-  into `description`. The holds stay plain lines, so only the moving drills are counted as sets.
+  into `description` (a week plan names it in `routine` instead: `back-hip-stretch`). The holds stay plain lines, so only the moving drills are counted as sets.
 - **Feel.** A stretch, never pain: mild tension that eases as he holds it. Anything sharp: stop that one.
 
 **Back & hip stretch** (10 min)

@@ -77,7 +77,8 @@ struct TabRootScreen: View {
         case .coach:
             CoachScreen(
                 viewModel: CoachViewModel(
-                    coach: dependencies.coach,
+                    coach: options.coachScenario.map { DemoCoachChat(clock: dependencies.clock, scenario: $0) }
+                        ?? dependencies.coach,
                     plan: dependencies.coachPlan,
                     router: router,
                     tabs: dependencies.tabs,
@@ -108,7 +109,18 @@ struct TabRootScreen: View {
                     calendar: dependencies.calendar,
                     units: dependencies.units,
                     coachPlan: dependencies.coachPlan
-                )
+                ),
+                makePlanner: { week in
+                    WeekPlannerViewModel(
+                        data: dependencies.appData,
+                        clock: dependencies.clock,
+                        now: dependencies.now,
+                        calendar: dependencies.calendar,
+                        week: week
+                    )
+                },
+                plannerRequest: dependencies.tabs.plannerRequest,
+                opensPlanner: options.isDemo && options.opening == .planner
             )
         case .settings:
             SettingsScreen(
@@ -118,6 +130,8 @@ struct TabRootScreen: View {
                     health: dependencies.health,
                     units: dependencies.units,
                     practice: dependencies.practice,
+                    sessions: dependencies.sessions,
+                    gym: dependencies.gym,
                     data: dependencies.appData,
                     now: dependencies.now,
                     calendar: dependencies.calendar,

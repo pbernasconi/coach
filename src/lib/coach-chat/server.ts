@@ -14,15 +14,23 @@ import { dispatchWorkflow } from '@/lib/plan/proposals';
 import { buildProfile } from '@/lib/planner/profile.mjs';
 import { monthSpend as spendOn, recordAiUsage } from '@/lib/ai-usage/store';
 import { CHAT_FEATURES, usageOf } from '@/lib/ai-usage/usage.mjs';
-import { checkCard, type CardRef } from './cards.mjs';
+import { checkCard, type CardRef, type Question } from './cards.mjs';
 import { resolveCards, type Attachment } from './cards';
-import { checkProposalInput, isStale, planText, type Change, type Item } from './changes.mjs';
+import { activitiesText, asReplacements, checkProposalInput, isStale, landedIssues, planText, recheck, undoPlan, fingerprint, type Card, type Change, type Item } from './changes.mjs';
 import { chatMessages, chatRequest, chatWithClaude, EFFORT, MODEL, type ChatEvent, type Turn } from './chat.mjs';
 import { recentChangesText } from '@/lib/plan/change-log';
-import { ApplyError, applyAll, planRows, undoAll, type Undo } from './writes';
+import { ApplyError, applyAll, planRows, planView, undoAll } from './writes';
+import { undoRecord, type UndoRecord } from './undo-record.mjs';
 import { fileBlock, fileNote, filesPhrase, filesToSend, type FileData, type FileRef } from './files.mjs';
 import { claimFiles, fileData, unclaimedFiles } from './files-store';
-import { CHAT_MONTHLY_CAP_USD, SUGGESTIONS, chatContext, chatSystemPrompt } from './prompt.mjs';
+import { runReadTool } from './tools';
+import { loadLiftTemplates } from './lift-tools';
+import { loadGoalContext } from './goal-tools';
+import { loadLiveRows } from './live-workout';
+import { liveWorkout } from './live-workout.mjs';
+import { runPlanner } from '@/lib/planner/run';
+import { after as afterResponse } from 'next/server';
+import { CHAT_MONTHLY_CAP_USD, PROMPTS, SUGGESTIONS, chatContext, chatSystemPrompt } from './prompt.mjs';
 
 type Row = Record<string, unknown>;
 
@@ -37,12 +45,20 @@ const ANSWERING_MS = 150_000;
 export type ProposalView = {
   id: string; title: string; why: string | null; items: Item[]; warnings: string[];
   status: 'open' | 'applied' | 'undone' | 'dismissed' | 'stale';
+  /** The card by day (changes.mjs `cardOf`); null on cards from before 2026-10-29, which show `items`. */
+  summary: string | null; days: Card['days'] | null;
+  /** After Apply or Undo: what happened, in Paolo's words, when it isn't simply what the card showed. */
+  result: string[];
 };
 export type MessageView = {
   id: string; role: 'user' | 'assistant'; text: string; createdAt: string | null; proposal: ProposalView | null;
   attachments: Attachment[]; quickReplies: string[];
   /** The photos and files on Paolo's message (files.mjs); the phone reads each from GET /api/app/coach/files/{id}. */
   files: FileRef[];
+  /** Coach's: the summary of its thinking (shown folded as "Thought"), its question cards, and Paolo's thumbs. */
+  thought: string | null;
+  questions: Question[];
+  feedback: 'up' | 'down' | null;
 };
 
 /** This month's chat spend (answers and cache warm-ups), in USD. */
@@ -68,17 +84,21 @@ async function openThread(userId: string): Promise<string | null> {
 }
 
 function proposalView(p: Row): ProposalView {
+  const card = (p.changes as { card?: Card } | null)?.card ?? null;
   return {
     id: String(p.id), title: String(p.title), why: (p.why as string) ?? null,
     items: (p.items as Item[]) ?? [], warnings: (p.warnings as string[]) ?? [],
     status: p.status as ProposalView['status'],
+    summary: card?.summary ?? null, days: card?.days ?? null,
+    result: undoRecord(p.undo).result,
   };
 }
 
 async function threadMessages(threadId: string): Promise<MessageView[]> {
   const rows = (await sql`
     SELECT m.id, m.role, m.text, m.created_at, m.attachments, m.quick_replies, m.files,
-           p.id AS p_id, p.title, p.why, p.items, p.warnings, p.status
+           m.meta->>'thought' AS thought, m.meta->'questions' AS questions, m.meta->>'feedback' AS feedback,
+           p.id AS p_id, p.title, p.why, p.items, p.warnings, p.status, p.changes, p.undo
     FROM coach_messages m LEFT JOIN coach_proposals p ON p.id = m.proposal_id
     WHERE m.thread_id = ${threadId} ORDER BY m.created_at, m.id`) as Row[];
   return rows.map((r) => ({
@@ -87,6 +107,9 @@ async function threadMessages(threadId: string): Promise<MessageView[]> {
     attachments: (r.attachments as Attachment[] | null) ?? [],
     quickReplies: (r.quick_replies as string[] | null) ?? [],
     files: (r.files as FileRef[] | null) ?? [],
+    thought: (r.thought as string | null) || null,
+    questions: Array.isArray(r.questions) ? (r.questions as Question[]) : [],
+    feedback: r.feedback === 'up' || r.feedback === 'down' ? r.feedback : null,
   }));
 }
 
@@ -112,8 +135,76 @@ export async function loadCoach(userId: string) {
     ready: ready.ready,
     notice: ready.reason,
     suggestions: SUGGESTIONS,
+    prompts: PROMPTS,
+    firstName: await firstName(userId),
   };
 }
+
+/** Paolo's first name for the greeting ("Hi Paolo,"), or null. */
+async function firstName(userId: string): Promise<string | null> {
+  const [u] = (await sql`SELECT first_name, full_name FROM users WHERE id = ${userId} LIMIT 1`) as Row[];
+  const name = String(u?.first_name ?? '').trim() || String(u?.full_name ?? '').trim().split(/\s+/)[0] || '';
+  return name || null;
+}
+
+/**
+ * GET /api/app/coach/threads: past chats, newest first, for the history sheet. Each is titled by its first message.
+ * Empty chats (a New chat nobody wrote in) are left out.
+ */
+export async function listThreads(userId: string) {
+  const rows = (await sql`
+    SELECT t.id, t.updated_at, COUNT(m.id)::int AS n,
+           (SELECT text FROM coach_messages f WHERE f.thread_id = t.id AND f.role = 'user' ORDER BY f.created_at, f.id LIMIT 1) AS first
+    FROM coach_threads t JOIN coach_messages m ON m.thread_id = t.id
+    WHERE t.user_id = ${userId}
+    GROUP BY t.id, t.updated_at
+    ORDER BY t.updated_at DESC
+    LIMIT 50`) as Row[];
+  return {
+    threads: rows.map((r) => ({
+      id: String(r.id),
+      title: threadTitle(r.first as string | null),
+      updatedAt: toIso(r.updated_at),
+      messageCount: Number(r.n),
+    })),
+  };
+}
+
+/** A chat's title: its first message on one line, cut at about 60 characters. */
+export function threadTitle(first: string | null): string {
+  const line = String(first ?? '').replace(/\s+/g, ' ').trim();
+  if (!line) return 'Photos';
+  return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line;
+}
+
+/** POST /api/app/coach/threads: a new, empty chat becomes the open one. Returns the Coach tab's body. */
+export async function startThread(userId: string) {
+  const current = await openThread(userId);
+  // The open chat is already empty: keep it rather than pile up empty ones.
+  const [has] = current ? ((await sql`SELECT 1 FROM coach_messages WHERE thread_id = ${current} LIMIT 1`) as Row[]) : [];
+  if (!current || has) await sql`INSERT INTO coach_threads (id, user_id) VALUES (${createId()}, ${userId})`;
+  return loadCoach(userId);
+}
+
+/** POST /api/app/coach/threads/{id}: a past chat becomes the open one again. Null when it isn't Paolo's. */
+export async function reopenThread(userId: string, id: string) {
+  const rows = (await sql`UPDATE coach_threads SET updated_at = NOW() WHERE id = ${id} AND user_id = ${userId} RETURNING id`) as Row[];
+  return rows.length ? loadCoach(userId) : null;
+}
+
+/** PUT /api/app/coach/messages/{id}/feedback: Paolo's thumbs on a reply (null clears it). False when not found. */
+export async function setFeedback(userId: string, id: string, rating: 'up' | 'down' | null): Promise<boolean> {
+  const rows = (await sql`
+    UPDATE coach_messages
+    SET meta = CASE WHEN ${rating}::text IS NULL THEN COALESCE(meta, '{}'::jsonb) - 'feedback' - 'feedbackAt'
+                    ELSE COALESCE(meta, '{}'::jsonb) || jsonb_build_object('feedback', ${rating}::text, 'feedbackAt', NOW()) END
+    WHERE id = ${id} AND user_id = ${userId} AND role = 'assistant'
+    RETURNING id`) as Row[];
+  return rows.length > 0;
+}
+
+/** What the reply shows besides its text, kept in its meta. */
+type Shown = { thought?: string; questions?: Question[] };
 
 type Extra = {
   proposalId?: string | null; costUsd?: number; model?: string | null; context?: string | null; meta?: Record<string, unknown> | null;
@@ -144,6 +235,7 @@ function historyOf(messages: MessageView[], data: Map<string, FileData> = new Ma
     const lines = [...m.files.filter((f) => !data.has(f.id)).map(fileNote), m.text].filter(Boolean);
     for (const a of m.attachments) lines.push(`[Showed a ${a.kind} card]`);
     if (m.quickReplies.length) lines.push(`[Offered: ${m.quickReplies.join(' | ')}]`);
+    for (const q of m.questions) lines.push(`[Asked: ${q.title}${q.options.length ? ` (${q.options.join(' | ')})` : ''}]`);
     if (m.proposal) lines.push(`[Card "${m.proposal.title}": ${m.proposal.status}]`);
     return { role: m.role, text: lines.join('\n'), ...(blocks.length ? { blocks } : {}) };
   });
@@ -185,10 +277,16 @@ export async function sendMessage(
   // Claude starts).
   const reads: Record<string, number> = {};
   const readyP = timed(chatReady(userId), reads, 'readyMs', started);
-  const rowsP = timed(planRows(userId, today), reads, 'planMs', started);
+  const viewP = timed(planView(userId, today), reads, 'planMs', started);
   const profileP = timed(buildProfile(sql, { userId, weeks: 2 }), reads, 'profileMs', started);
   // The change log is a nice-to-have: a failed read leaves it out instead of failing the answer.
   const changesP = timed(recentChangesText(userId, timeZone).catch(() => null), reads, 'changesMs', started);
+  // The Lift templates in full, for a { op: "template" } change; a failed read only turns those off.
+  const liftP = early(loadLiftTemplates().catch((e) => { console.error('[coach-chat] lift templates', e); return null; }));
+  // His events and milestone goals, for an { op: "event" | "goal" } change; a failed read only turns those off.
+  const goalsP = early(loadGoalContext(userId).catch((e) => { console.error('[coach-chat] goals', e); return null; }));
+  // The Lift workout under way, if any: so "look at my workout" means this one. A failed read only leaves it out.
+  const liveP = early(loadLiveRows(Date.now()).catch((e) => { console.error('[coach-chat] live workout', e); return null; }));
   let threadId = await openThread(userId);
   if (!threadId) {
     threadId = createId();
@@ -197,19 +295,23 @@ export async function sendMessage(
   const [before, files] = await Promise.all([threadMessages(threadId), unclaimedFiles(userId, fileIds)]);
   const mine = await addMessage(threadId, userId, 'user', text, { files });
   await claimFiles(userId, mine.id, files.map((f) => f.id));
-  const message: MessageView = { id: mine.id, role: 'user', text, createdAt: mine.createdAt, proposal: null, attachments: [], quickReplies: [], files };
+  const message: MessageView = {
+    id: mine.id, role: 'user', text, createdAt: mine.createdAt, proposal: null, attachments: [], quickReplies: [], files,
+    thought: null, questions: [], feedback: null,
+  };
   // The photos Claude sees in full: this message's, then the newest earlier ones.
   const shown = filesToSend([...before, message]);
   const dataP = early(fileData(userId, [...before, message].flatMap((m) => m.files).filter((f) => shown.has(f.id))));
   emit({ type: 'message', message });
   let prepMs: number | null = null;
   // Every answer is kept with what led to it (the context, the tries, tokens, time), for analysis later.
-  const answer = async (reply: string, proposal: ProposalView | null = null, extra: Extra = {}) => {
-    const meta = { ...extra.meta, latencyMs: Date.now() - started, prepMs, reads, streamed: Boolean(onEvent), timeZone, today };
+  const answer = async (reply: string, proposal: ProposalView | null = null, extra: Extra = {}, shown: Shown = {}) => {
+    const meta = { ...extra.meta, ...(shown.thought ? { thought: shown.thought } : {}), ...(shown.questions?.length ? { questions: shown.questions } : {}), latencyMs: Date.now() - started, prepMs, reads, streamed: Boolean(onEvent), timeZone, today };
     const saved = await addMessage(threadId, userId, 'assistant', reply, { ...extra, proposalId: proposal?.id ?? null, meta });
     const view: MessageView = {
       id: saved.id, role: 'assistant', text: reply, createdAt: saved.createdAt, proposal,
       attachments: extra.attachments ?? [], quickReplies: extra.quickReplies ?? [], files: [],
+      thought: shown.thought || null, questions: shown.questions ?? [], feedback: null,
     };
     return { threadId, message, reply: view };
   };
@@ -219,9 +321,10 @@ export async function sendMessage(
 
   let context: string | null = null;
   try {
-    const [rows, profile, data, changes] = await Promise.all([rowsP, profileP, dataP, changesP]);
+    const [{ rows, activities }, profile, data, changes, lift, goals, liveRows] = await Promise.all([viewP, profileP, dataP, changesP, liftP, goalsP, liveP]);
     const system = chatSystemPrompt();
-    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today), profileMd: profile.md, changes });
+    const live = liveRows ? liveWorkout(liveRows, rows, today, timeZone) : null;
+    context = chatContext({ today, time: clockIn(timeZone), timeZone, plan: planText(rows, today, live?.planId ?? null), activities: activitiesText(activities, rows, today), profileMd: profile.md, changes, live: live?.text ?? null });
     prepMs = Date.now() - started;
     const result = await chatWithClaude({
       client: new Anthropic({ timeout: 100_000, maxRetries: 1 }),
@@ -230,35 +333,39 @@ export async function sendMessage(
       context,
       text: text || `(Paolo sent ${filesPhrase(files)} with no words.)`,
       files: files.map((f): object => (data.has(f.id) ? fileBlock(data.get(f.id)!) : { type: 'text', text: fileNote(f) })),
-      check: (input, attempt) => checkProposalInput(input, { rows, today, templates: templateNames(profile) }, attempt),
+      check: (input, attempt) => checkProposalInput(input, { rows, today, templates: templateNames(profile), activities, lift, goals, timeZone, nowMs: Date.now() }, attempt),
       checkCard: (input) => checkCard(input, { rows, today }),
       deadline: started + BUDGET_MS,
       onEvent: emit,
+      readData: (name, input) => runReadTool(userId, today, name, input, { timeZone }),
     });
     let proposal: ProposalView | null = null;
     if (result.proposal) {
-      const p = result.proposal as { title: string; why: string; changes: Change[]; items: Item[]; warnings: string[]; basis: Record<string, string> };
+      const p = result.proposal as { title: string; why: string; changes: Change[]; items: Item[]; card: Card; warnings: string[]; basis: Record<string, string> };
       const id = createId();
       // A new card replaces the thread's older open ones: their changes were planned on the old week.
       await sql`UPDATE coach_proposals SET status = 'stale', decided_at = NOW() WHERE thread_id = ${threadId} AND status = 'open'`;
       await sql`
         INSERT INTO coach_proposals (id, thread_id, user_id, title, why, changes, items, warnings, status)
         VALUES (${id}, ${threadId}, ${userId}, ${p.title}, ${p.why || null},
-                ${JSON.stringify({ ops: p.changes, basis: p.basis })}::jsonb, ${JSON.stringify(p.items)}::jsonb,
+                ${JSON.stringify({ ops: p.changes, basis: p.basis, card: p.card })}::jsonb, ${JSON.stringify(p.items)}::jsonb,
                 ${JSON.stringify(p.warnings)}::jsonb, 'open')`;
-      proposal = { id, title: p.title, why: p.why || null, items: p.items, warnings: p.warnings, status: 'open' };
+      proposal = {
+        id, title: p.title, why: p.why || null, items: p.items, warnings: p.warnings, status: 'open',
+        summary: p.card.summary, days: p.card.days, result: [],
+      };
     }
     const attachments = await resolveCards(userId, result.cards as CardRef[], rows, today, timeZone);
     const reply = result.reply ||
-      (proposal ? 'Here is the change.' : attachments.length ? 'Here it is.' : result.stop === 'refusal' ? 'I can\'t help with that one.' : 'I couldn\'t finish that answer. Try again.');
+      (proposal ? 'Here is the change.' : attachments.length ? 'Here it is.' : result.questions.length ? 'A few quick questions first.' : result.stop === 'refusal' ? 'I can\'t help with that one.' : 'I couldn\'t finish that answer. Try again.');
     const out = await answer(reply, proposal, {
       costUsd: result.usage.usd, model: result.model ?? MODEL, context, attachments, quickReplies: result.replies,
       meta: {
         stop: result.stop, turns: result.turns, usage: result.usage, attempts: result.attempts, cards: result.cards,
         replyFromModel: Boolean(result.reply), prompt: createHash('sha256').update(system).digest('hex').slice(0, 12),
-        timing: result.timing, effort: EFFORT,
+        timing: result.timing, effort: EFFORT, dataReads: result.reads, web: result.web,
       },
-    });
+    }, { thought: result.thought, questions: result.questions as Question[] });
     await recordAiUsage(userId, {
       feature: 'chat', model: result.model ?? MODEL, effort: EFFORT, usage: result.usage,
       durationMs: Date.now() - started, ok: result.stop !== 'error', refId: out.reply.id,
@@ -320,57 +427,149 @@ function templateNames(profile: unknown): string[] {
 
 export type DecideResult = { status: number; body: object };
 
+/** The calendar push after a write. A push that can't start never fails the write it follows (the hourly sync catches up). */
+function pushWeeks(userId: string, dates: string[]) {
+  try {
+    pushPlanWeeks(userId, dates);
+  } catch (error) {
+    console.error('Coach chat: calendar push failed to start:', error instanceof Error ? error.message : error);
+  }
+}
+
+/** The days touched, once each, in order. */
+const daysOf = (dates: string[]) => [...new Set(dates)].sort();
+
 /**
- * POST /api/app/coach/proposals/{id}/apply: runs the changes in order, then pushes the weeks to Google Calendar.
- * 409 when the proposal isn't open, or when a workout it touches changed since Coach proposed (it is then stale). A
- * write that fails puts back the ones before it.
+ * POST /api/app/coach/proposals/{id}/apply: runs the changes, then pushes the weeks to Google Calendar
+ * (lift/COACH-CHAT.md, "Applying"). In order:
+ * 1. Claims the card (open → applied in one UPDATE), so a second tap or a retry can't apply it twice.
+ * 2. Checks the plan as it is now: every workout the card touches unchanged since Coach proposed (else stale), and
+ *    the changes still valid, with no new double lift or rule break (recheck). Else nothing is written: 409, stale.
+ * 3. Runs the writes. A write that fails puts back the ones before it: 409, the card open again, and the workouts
+ *    it couldn't put back named.
+ * 4. Reads the plan back and checks every change landed; what didn't goes in `result`.
  */
 export async function applyProposal(userId: string, id: string, today: string): Promise<DecideResult> {
   const p = await proposalRow(userId, id);
   if (!p) return { status: 404, body: { error: 'not found' } };
-  if (p.status !== 'open') return { status: 409, body: { error: `this change is ${p.status}`, proposal: proposalView(p) } };
-  const { ops, basis } = p.changes as { ops: Change[]; basis: Record<string, string> };
-  const rows = await planRows(userId, today);
-  if (isStale(basis, rows)) {
-    await sql`UPDATE coach_proposals SET status = 'stale', decided_at = NOW() WHERE id = ${id}`;
-    return { status: 409, body: { error: 'the plan changed since Coach proposed this; ask again', proposal: proposalView({ ...p, status: 'stale' }) } };
+  const [claimed] = (await sql`
+    UPDATE coach_proposals SET status = 'applied', undo = NULL, decided_at = NOW()
+    WHERE id = ${id} AND user_id = ${userId} AND status = 'open' RETURNING id`) as Row[];
+  if (!claimed) {
+    const now = (await proposalRow(userId, id)) ?? p;
+    return { status: 409, body: { error: `this change is ${now.status}`, proposal: proposalView(now) } };
   }
-  let undo: Undo[];
-  let dates: string[];
+  const reopen = (status: 'open' | 'stale', result: string[] = []) =>
+    sql`UPDATE coach_proposals SET status = ${status}, undo = ${JSON.stringify({ steps: [], result })}::jsonb, decided_at = NOW() WHERE id = ${id}`;
+  const { ops: asked, basis } = p.changes as { ops: Change[]; basis: Record<string, string> };
+  const warned = (p.warnings as string[]) ?? [];
+  let rows;
+  let activities;
   try {
-    ({ undo, dates } = await applyAll(userId, ops, rows, today));
+    ({ rows, activities } = await planView(userId, today));
   } catch (error) {
-    if (!(error instanceof ApplyError)) throw error;
-    pushPlanWeeks(userId, error.dates);
-    return { status: 409, body: { error: `Coach couldn't apply it (${error.message}); nothing changed`, proposal: proposalView(p) } };
+    await reopen('open');
+    throw error;
   }
-  await sql`UPDATE coach_proposals SET status = 'applied', undo = ${JSON.stringify(undo)}::jsonb, decided_at = NOW() WHERE id = ${id}`;
-  pushPlanWeeks(userId, dates);
+  const problems = isStale(basis, rows) ? ['a workout on this card changed after Coach suggested it'] : recheck(asked, { rows, today, activities }, warned);
+  if (problems.length) {
+    const result = [`Nothing changed: ${problems[0]}. Ask Coach again and it will plan from the week as it is now.`];
+    await reopen('stale', result);
+    return { status: 409, body: { error: result[0], proposal: proposalView({ ...p, status: 'stale', undo: { steps: [], result } }) } };
+  }
+  // A workout the card replaces leaves the plan rather than showing as Not done.
+  const ops = asReplacements(asked, rows);
+  let applied;
+  try {
+    applied = await applyAll(userId, ops, rows, today);
+  } catch (error) {
+    if (!(error instanceof ApplyError)) {
+      await reopen('open');
+      throw error;
+    }
+    pushWeeks(userId, error.dates);
+    const result = error.stuck.length
+      ? [`Coach couldn't apply it (${error.message}). It put the rest back, but check ${error.stuck.join(', ')} on the Week tab.`]
+      : [`Coach couldn't apply it (${error.message}), so nothing changed.`];
+    await reopen('open', result);
+    return { status: 409, body: { error: result[0], proposal: proposalView({ ...p, status: 'open', undo: { steps: [], result } }) } };
+  }
+  // What the plan looks like now: each change where the card said, and each touched workout's fingerprint for Undo.
+  const now = await planRows(userId, today).catch(() => null);
+  const result = now ? landedIssues(ops, applied.added, now).map((t) => `${t}. Check it on the Week tab.`) : [];
+  // A week to plan: the planner drafts it now (up to 5 minutes, the route's maxDuration); Paolo accepts it on Plan.
+  for (const u of applied.undo) {
+    if (u.op !== 'plan_week') continue;
+    afterResponse(() => runPlanner(userId, u.proposalId).then(() => undefined, (e: unknown) => console.error('Coach chat: week draft:', e)));
+    result.push(`Coach is drafting the ${String(u.title ?? 'week').toLowerCase()}. It takes about 15 seconds; review and accept it on Plan.`);
+  }
+  const touched = new Set([...Object.keys(basis), ...applied.added.filter((x): x is string => Boolean(x))]);
+  const after = now ? Object.fromEntries(now.filter((r) => touched.has(r.id)).map((r) => [r.id, fingerprint(r)])) : null;
+  const record: UndoRecord = { steps: applied.undo, after, result };
+  await sql`UPDATE coach_proposals SET undo = ${JSON.stringify(record)}::jsonb WHERE id = ${id}`;
+  pushWeeks(userId, applied.dates);
   // A new gym lift gets its Lift session (exercises, sets, loads) now, as after an accepted plan; the hourly backstop
   // (/api/cron/lift-pending) catches it if the dispatch fails.
-  if (ops.some((c) => c.op === 'add' && c.liftTemplate)) {
+  // A changed template re-plans the lifts on it that haven't started.
+  if (ops.some((c) => (c.op === 'add' && c.liftTemplate) || c.op === 'template')) {
     const started = await dispatchWorkflow('plan-apply.yml').catch((e: unknown) => ({ error: String(e) }));
     if ('error' in started) console.error('Coach chat: Lift planning:', started.error);
   }
-  return { status: 200, body: { proposal: proposalView({ ...p, status: 'applied' }), dates: [...new Set(dates)].sort() } };
+  return { status: 200, body: { proposal: proposalView({ ...p, status: 'applied', undo: record }), dates: daysOf(applied.dates) } };
 }
 
-/** POST /api/app/coach/proposals/{id}/undo: puts back what Apply changed, last change first. */
-export async function undoProposal(userId: string, id: string, today: string): Promise<DecideResult> {
+/**
+ * POST /api/app/coach/proposals/{id}/undo: puts back what Apply changed, last change first. A workout Paolo moved,
+ * edited, did or deleted after Apply stays as he left it: without `{ "partial": true }` nothing is undone yet and the
+ * answer is `needsConfirm`, `kept` (those workouts) and `undoable` (how many changes Undo would put back), so the phone
+ * can ask.
+ */
+export async function undoProposal(userId: string, id: string, today: string, partial = false): Promise<DecideResult> {
   const p = await proposalRow(userId, id);
   if (!p) return { status: 404, body: { error: 'not found' } };
   if (p.status !== 'applied') return { status: 409, body: { error: `this change is ${p.status}`, proposal: proposalView(p) } };
-  const dates = await undoAll(userId, (p.undo as Undo[]) ?? [], today);
-  await sql`UPDATE coach_proposals SET status = 'undone', decided_at = NOW() WHERE id = ${id}`;
-  pushPlanWeeks(userId, dates);
-  return { status: 200, body: { proposal: proposalView({ ...p, status: 'undone' }), dates: [...new Set(dates)].sort() } };
+  const record = undoRecord(p.undo);
+  if (p.undo == null) return { status: 409, body: { error: 'this change is still being applied', proposal: proposalView(p) } };
+  const plan = undoPlan(record.steps, record.after, await planRows(userId, today));
+  if (plan.kept.length && !partial) {
+    // A 200 the phone can read (its client drops a 409's body); nothing changed and the card stays applied.
+    return {
+      status: 200,
+      body: {
+        error: `You changed ${plan.kept.join(', ')} after this was applied, so Undo leaves ${plan.kept.length === 1 ? 'it' : 'them'} as you set ${plan.kept.length === 1 ? 'it' : 'them'}.`,
+        needsConfirm: true, kept: plan.kept, undoable: plan.run.length, proposal: proposalView(p),
+      },
+    };
+  }
+  const [claimed] = (await sql`
+    UPDATE coach_proposals SET status = 'undone', decided_at = NOW() WHERE id = ${id} AND status = 'applied' RETURNING id`) as Row[];
+  if (!claimed) {
+    const now = (await proposalRow(userId, id)) ?? p;
+    return { status: 409, body: { error: `this change is ${now.status}`, proposal: proposalView(now) } };
+  }
+  const { dates, failed } = await undoAll(userId, plan.run, today);
+  const result = [
+    ...(plan.kept.length ? [`Left ${plan.kept.join(', ')} as you set ${plan.kept.length === 1 ? 'it' : 'them'}.`] : []),
+    ...(failed.length ? [`Couldn't put back ${failed.join(', ')}. Check ${failed.length === 1 ? 'it' : 'them'} on the Week tab.`] : []),
+  ];
+  const done: UndoRecord = { ...record, result };
+  await sql`UPDATE coach_proposals SET undo = ${JSON.stringify(done)}::jsonb WHERE id = ${id}`;
+  pushWeeks(userId, dates);
+  return { status: 200, body: { proposal: proposalView({ ...p, status: 'undone', undo: done }), dates: daysOf(dates) } };
 }
 
 /** POST /api/app/coach/proposals/{id}/dismiss. */
 export async function dismissProposal(userId: string, id: string): Promise<DecideResult> {
   const p = await proposalRow(userId, id);
   if (!p) return { status: 404, body: { error: 'not found' } };
-  if (p.status !== 'open') return { status: 409, body: { error: `this change is ${p.status}`, proposal: proposalView(p) } };
-  await sql`UPDATE coach_proposals SET status = 'dismissed', decided_at = NOW() WHERE id = ${id}`;
+  // One UPDATE that only takes an open card: an Apply that claimed it a moment ago keeps it (else the plan changed
+  // while the card said "Dismissed", with no Undo).
+  const [claimed] = (await sql`
+    UPDATE coach_proposals SET status = 'dismissed', decided_at = NOW()
+    WHERE id = ${id} AND user_id = ${userId} AND status = 'open' RETURNING id`) as Row[];
+  if (!claimed) {
+    const now = (await proposalRow(userId, id)) ?? p;
+    return { status: 409, body: { error: `this change is ${now.status}`, proposal: proposalView(now) } };
+  }
   return { status: 200, body: { proposal: proposalView({ ...p, status: 'dismissed' }) } };
 }
