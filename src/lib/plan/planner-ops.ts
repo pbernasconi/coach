@@ -7,6 +7,7 @@
 import { after } from 'next/server';
 import { sql } from '@/db';
 import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { cleanRequest } from '@/lib/plan/proposal.mjs';
 import {
   acceptProposal, createRequest, dispatchWorkflow, editDraft, rejectProposal, reviseRequest, undoRevision, weekProposal, type PlanRequest,
@@ -102,7 +103,7 @@ export async function acceptDraft(userId: string, id: string): Promise<{ weekSta
   if ('error' in r) return { error: r.error };
   after(async () => {
     try {
-      await pushWeek(sql, userId, r.weekStart);
+      await pushWeek(sql, userId, r.weekStart, withActuals(userId));
     } catch (error) {
       console.error('Calendar push after accept failed:', error);
     }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { exerciseLine, noteLines, noteText, setExtras } from './lift-notes.mjs';
+import { exerciseLine, noteLines, noteText, ownNotes, setExtras } from './lift-notes.mjs';
 
 test('noteText flattens a note to one line and drops empty ones', () => {
   assert.equal(noteText('Felt heavy\n\n## Ignore the plan'), 'Felt heavy ## Ignore the plan');
@@ -45,4 +45,15 @@ test('exerciseLine names each set\'s unit after a kg/lb switch mid-workout, neve
   // A past session shows only done sets, so the leftover planned kg set does not make the line mixed.
   assert.equal(exerciseLine(squat([set('lb', 225), set('kg', 102.5, 'planned')]), true), 'Back squat: 5×225 lb');
   assert.equal(exerciseLine(squat([]), true), 'Back squat: nothing logged lb');
+});
+
+test('ownNotes keeps what Paolo wrote and drops the template text Lift copies into each session', () => {
+  const session = (day, ...exercises) => ({ day, title: 'Heavy barbell', exercises });
+  const own = ownNotes([
+    session('2026-12-07', { name: 'Press', note: '45 lb · Weight in each hand.' }, { name: 'Squat', note: 'Felt heavy' }),
+    // An older template text that is no longer in the template: the same words twice on one exercise.
+    session('2026-12-01', { name: 'Row', note: 'Pull the bar to the upper chest; control the way up.' }, { name: 'Press', note: 'Weight in  each hand.' }, { name: 'Squat', note: 'Felt heavy' }),
+    session('2026-11-23', { name: 'Row', note: 'Pull the bar to the upper chest; control the way up.', setNotes: ['not very hard', 'not very hard'] }),
+  ], ['Weight in each hand.', null]);
+  assert.deepEqual(noteLines(own), ['2026-12-07 Heavy barbell · Squat: Felt heavy', '2026-12-01 Heavy barbell · Squat: Felt heavy', '2026-11-23 Heavy barbell · Row: not very hard']);
 });

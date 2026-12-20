@@ -12,6 +12,8 @@ import Foundation
 ///     lift://today              The Today tab
 ///     lift://week               The Week tab (the plan calendar)
 ///     lift://plan/<id>          A planned workout on the Week tab, by its Week API id (the home widget's rows)
+///     lift://planner?week=…     The planning screen over the Week tab, on that week (`YYYY-MM-DD`; the coach's default
+///                               week without it): the weekend nudge to plan next week
 ///
 /// Compiled into the app, which routes them (`IncomingNoteRouter`), and LiftShare, which builds them. A notice's tap
 /// opens the same links (`PushTap`), so a screen opens the same way from a notice, Safari or Shortcuts.
@@ -38,6 +40,8 @@ nonisolated enum AppLink: Equatable, Sendable {
     case plan(String)
     /// The Coach tab's conversation (a Coach reply's notice).
     case coach
+    /// The planning screen over the Week tab, on the week of `week` (`YYYY-MM-DD`), or the coach's default week.
+    case planner(week: String?)
 
     static let scheme = "lift"
 
@@ -63,6 +67,10 @@ nonisolated enum AppLink: Equatable, Sendable {
             self = .importNote(text: text?.isEmpty == false ? text : nil)
         case "templates":
             self = .templates(payload: items.first { $0.name == "d" }?.value ?? "")
+        case "planner":
+            guard components.path.isEmpty || components.path == "/" else { return nil }
+            let week = items.first { $0.name == "week" }?.value ?? ""
+            self = .planner(week: Self.isDay(week) ? week : nil)
         case "sync":
             let code = items.first { $0.name == "code" }?.value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !code.isEmpty else { return nil }
@@ -101,7 +109,11 @@ nonisolated enum AppLink: Equatable, Sendable {
 
     /// `latest`, or a day written `YYYY-MM-DD`.
     private static func isWeighInDay(_ text: String) -> Bool {
-        if text == "latest" { return true }
+        text == "latest" || isDay(text)
+    }
+
+    /// A day written `YYYY-MM-DD`.
+    private static func isDay(_ text: String) -> Bool {
         let parts = text.split(separator: "-", omittingEmptySubsequences: false)
         return parts.map(\.count) == [4, 2, 2] && parts.allSatisfy(isDigits)
     }
@@ -148,6 +160,9 @@ nonisolated enum AppLink: Equatable, Sendable {
             components.path = "/" + id
         case .coach:
             components.host = "coach"
+        case .planner(let week):
+            components.host = "planner"
+            components.queryItems = week.map { [URLQueryItem(name: "week", value: $0)] }
         }
         return components.url
     }

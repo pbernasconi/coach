@@ -8,6 +8,7 @@ import { createId } from '@paralleldrive/cuid2';
 import { sql } from '@/db';
 import { toDay, toIso } from '@/lib/db-time.mjs';
 import { HOME_TZ, pushWeek } from '@/lib/calendar-sync/push.mjs';
+import { withActuals } from '@/lib/calendar-sync/actuals';
 import { followWorkoutInLift, removeFromLift } from '@/lib/lift/edit-store';
 import { importPlan } from '@/lib/plan/import.mjs';
 import { checkPlan } from '@/lib/plan/proposal.mjs';
@@ -45,7 +46,12 @@ export type Proposal = {
   checks: ProposalChecks | null;
   /** 1 for a first draft, then one more for each change Paolo asked for. */
   version: number;
+  /** What Coach is doing while it writes the plan (loop.mjs), or null when it is not writing. */
+  live: DraftLive | null;
 };
+/** `fixing`: the week broke a rule, and Coach is writing the days that change; `problems` are the rules' messages;
+ * `thought` is the summary of its thinking, `text` what it tells Paolo about the week before it writes it. */
+export type DraftLive = { step: 'writing' | 'fixing'; problems: string[]; thought: string | null; text: string | null };
 
 type Row = Record<string, unknown>;
 
@@ -70,7 +76,15 @@ function toProposal(r: Row): Proposal {
     review: r.plan ? cleanReview((r.plan as { review?: unknown }).review) : null,
     checks: cleanChecks(r.checks),
     version: Number((r.request as PlanRequest | null)?.revise?.version ?? 1),
+    live: r.status === 'running' ? liveOf(r.plan) : null,
   };
+}
+
+function liveOf(plan: unknown): DraftLive | null {
+  const live = (plan as { live?: { step?: unknown; problems?: unknown; thought?: unknown; text?: unknown } } | null)?.live;
+  if (live?.step !== 'writing' && live?.step !== 'fixing') return null;
+  const words = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+  return { step: live.step, problems: Array.isArray(live.problems) ? live.problems.map(String).slice(0, 5) : [], thought: words(live.thought), text: words(live.text) };
 }
 
 function cleanChecks(v: unknown): ProposalChecks | null {
@@ -138,8 +152,8 @@ export async function failRequest(userId: string, id: string, error: string) {
 }
 
 /**
- * The sessions the planner has written so far, while it writes the rest: the planning screen shows them as they
- * come. Only a running request takes them, so a late write never covers the finished plan.
+ * The week the planner has written so far (with `live`, what it is doing), while it writes the rest: the planning
+ * screen shows it as it comes. Only a running request takes them, so a late write never covers the finished plan.
  */
 export async function saveDraftSoFar(userId: string, id: string, plan: unknown) {
   await sql`
@@ -301,7 +315,7 @@ export async function rejectProposal(userId: string, id: string) {
 /** Pushes plan weeks to Google Calendar (the plan apply job, after Lift added the planned sets to the descriptions). */
 export async function pushWeeks(userId: string, weeks: string[]) {
   const out = [];
-  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w))) });
+  for (const w of weeks) out.push({ week: w, ...(await pushWeek(sql, userId, mondayOf(w), withActuals(userId))) });
   return out;
 }
 
@@ -320,4 +334,12 @@ export async function dispatchWorkflow(file: string, inputs: Record<string, stri
     signal: AbortSignal.timeout(15_000),
   });
   return res.ok ? { ok: true } : { error: `GitHub refused to start ${file} (HTTP ${res.status}).` };
+}
+
+/** The Mondays from `from` on (the planner's eight weeks) that have an accepted plan: weekly or check-in. */
+export async function acceptedWeeks(userId: string, from: string): Promise<string[]> {
+  const rows = (await sql`
+    SELECT DISTINCT week_start FROM plan_proposals
+    WHERE user_id = ${userId} AND status = 'accepted' AND week_start >= ${from}::date AND week_start < ${from}::date + 56`) as Row[];
+  return rows.map((r) => toDay(r.week_start)).filter((d): d is string => !!d);
 }

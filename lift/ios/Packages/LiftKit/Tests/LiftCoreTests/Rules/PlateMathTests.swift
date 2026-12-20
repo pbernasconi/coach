@@ -23,9 +23,10 @@ import Testing
     }
 
     @Test(arguments: [
-        (100.0, [25.0, 15], 100.0, true),
+        (100.0, [20.0, 20], 100.0, true),
+        (90, [20, 15], 90, true),
         (61.25, [20], 60, false),
-        (142.5, [25, 25, 10, 1.25], 142.5, true),
+        (142.5, [20, 20, 20, 1.25], 142.5, true),
         (20, [], 20, true),
     ])
     func loadsKilograms(target: Double, plates: [Double], total: Double, exact: Bool) {

@@ -26,6 +26,7 @@ Vitals push ─────┘   after() the response            ├─ store th
 | `workout.completed` | workouts | A Lift session synced with `finishedAt` set; a new Strava activity (not a strength one within an hour of a Lift session) | "Workout completed!", "Run completed!" | `lift://session/<id>` or `lift://activity/<stravaId>` |
 | `weigh_in.recorded` | body | A vitals push with the Lift token (the scale bridge, Apple Health) that holds a weight from today or yesterday. Garmin's batch never notifies. | "Weigh-in: 83.2 kg" | `lift://weigh-in/<YYYY-MM-DD>` |
 | `coach.replied` | coach | Coach answered in the Coach tab (every reply; the app hides the banner while the Coach tab is on screen). A newer reply in the thread replaces the notice. | "Coach", the reply as one plain line | `lift://coach` |
+| `plan.reminder` | planning | Saturday from 10:00 and Sunday from 17:00 where Paolo is, while next week has no accepted plan (`/api/cron/plan-reminder`, hourly from sync.yml). Sunday's replaces Saturday's. | "Plan Dec 7–13" | `lift://planner?week=<YYYY-MM-DD>` |
 | `system.test` | system | `POST /api/app/push/test` | "Coach test" | `lift://today` |
 
 ## The APNs payload
@@ -59,6 +60,7 @@ them; the tab and route are in `DeepLinkNavigator`.
 | `lift://week` | Week | The tab's root, the plan calendar (the home widget's tap) |
 | `lift://plan/<id>` | Week | The planned workout (`GET /api/app/plan/{id}`, a home widget row) |
 | `lift://coach` | Coach | The thread, read again (`GET /api/app/coach`) |
+| `lift://planner?week=<YYYY-MM-DD>` | Week | The planning screen over the tab; `week` is optional (the coach's default week without it) |
 
 A tap that arrives before the window exists (a cold start) is parked and opened as soon as the tab bar is up.
 

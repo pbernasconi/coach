@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Schema changes** go through migrations: read DATABASE.md before you edit `src/db/*schema*.ts` or touch a
   database.
 - **UI components** come from `@kobo/web` (`web-standards/kobo-web`, an npm workspace) when it has one. A new
-  reusable component goes there first, under its CONVENTIONS.md. `npm run check -w @kobo/web` runs its checks.
+  reusable component goes there first, under its CONVENTIONS.md. `npm run check:changed` checks it too.
 - **Pages, loaders and database times** follow RELIABILITY.md: the deploy check renders every page and rolls
   back a deploy that breaks one.
 
@@ -48,10 +48,15 @@ Pure logic is in `.mjs` files with a `*.test.mjs` next to them (`npm test`, no d
 
 ```bash
 npm run dev          # never against production: .env.local points at it (DATABASE.md)
+npm run check:changed   # while you work: types (tsgo), lint and tests for what changed against origin/main
 npm test             # unit tests
-npm run typecheck
-npm run lint
+npm run typecheck    # tsgo
+npm run lint         # cached
 npm run test:integration   # DATABASE_URL=<local Postgres> DATABASE_DRIVER=pg
 ```
+
+While you work and before you push, run `npm run check:changed` (seconds). Do not run the full checks locally (full
+lint, `npm run check -w @kobo/web`, `npm run test:integration`, `npm run build`): CI (`web.yml`) runs them on every
+pull request. Run one only to reproduce a CI failure. `TEST_WORKERS` sets the test worker count (4).
 
 `.tsx` files use PascalCase names (`MonthCalendar.tsx`).

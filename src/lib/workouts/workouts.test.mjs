@@ -78,10 +78,10 @@ import { handleGarminWorkoutsGet, handleGarminWorkoutsPost, parseRemote } from '
 const row = (id, extra = {}) => ({ id, day: '2026-10-21', title: '🚴 Threshold A — Zwift', workout_type: 'ride-threshold-a', status: 'planned', description: 'Rain, so Zwift.', steps: bankWorkout('threshold-a', 'ride', 0, 90), ...extra });
 const run = (id, extra = {}) => row(id, { title: '🏃 VO2 A run', workout_type: 'run-vo2-a', steps: bankWorkout('vo2-a', 'run', 0, 60), ...extra });
 
-test('deviceOf: runs to Garmin, indoor rides to Zwift, outdoor rides and skipped workouts to none', () => {
+test('deviceOf: runs to Garmin, every ride to Zwift, skipped workouts to none', () => {
   assert.equal(deviceOf(run('r')), 'garmin');
   assert.equal(deviceOf(row('z')), 'zwift');
-  assert.equal(deviceOf(row('o', { title: '🚴 Long ride', workout_type: 'ride-long' })), null);
+  assert.equal(deviceOf(row('o', { title: '🚴 Long ride', workout_type: 'ride-long' })), 'zwift');
   assert.equal(deviceOf(run('s', { status: 'skipped' })), null);
   assert.equal(deviceOf(run('t', { steps: null })), null);
 });
