@@ -23,8 +23,9 @@ case "$1" in
     dir="$3"
     api="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
     for ((i = 0; i < 240; i++)); do
-      url="$(gh api "$api/artifacts?name=$name" --jq '.artifacts[0].archive_download_url // empty')"
-      if [ -n "$url" ]; then
+      # A network error on either call (no answer) means ask again, not that the build job failed.
+      url="$(gh api "$api/artifacts?name=$name" --jq '.artifacts[0].archive_download_url // empty' || true)"
+      if [[ "$url" == https://* ]]; then
         echo "$(date -u +%T) $name is listed, downloading"
         mkdir -p "$dir"
         curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -o "$dir.zip" "$url"
@@ -33,7 +34,8 @@ case "$1" in
         echo "$(date -u +%T) products ready after $((SECONDS / 60))m$((SECONDS % 60))s"
         exit 0
       fi
-      if [ "$(gh api "$api/jobs" --jq '[.jobs[] | select(.name == "build" and .conclusion == "failure")] | length')" != 0 ]; then
+      failed="$(gh api "$api/jobs" --jq '[.jobs[] | select(.name == "build" and .conclusion == "failure")] | length' || true)"
+      if [ "${failed:-0}" = 1 ]; then
         echo "the build job failed" >&2
         exit 1
       fi
