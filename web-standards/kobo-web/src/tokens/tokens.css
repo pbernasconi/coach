@@ -67,6 +67,12 @@
   --k-neutral-soft: #ebebf0;
   --k-neutral-line: rgb(60 60 67 / 0.16);
 
+  /* An event on a time grid (TimeGridEvent): the card, its bar, its name and its time. */
+  --k-event-fill: #ddf4ea;
+  --k-event-bar: #7fd0ac;
+  --k-event-ink: #12402f;
+  --k-event-ink-muted: #35705a;
+
   /* Charts: eight hues, in order. Text and status never use these. */
   --k-viz-1: #4575cd;
   --k-viz-2: #44b48b;
@@ -125,6 +131,11 @@
   --k-neutral-ink: rgb(235 235 245 / 0.66);
   --k-neutral-soft: #2c2c2e;
   --k-neutral-line: rgb(84 84 88 / 0.55);
+
+  --k-event-fill: #36463f;
+  --k-event-bar: #a9e4c8;
+  --k-event-ink: #d8fef3;
+  --k-event-ink-muted: #73ad93;
 
   /* Dark mode draws a rim in place of a shadow. */
   --k-shadow-card: 0 0 0 1px rgb(255 255 255 / 0.06);
@@ -213,6 +224,10 @@
   --color-neutral-ink: var(--k-neutral-ink);
   --color-neutral-soft: var(--k-neutral-soft);
   --color-neutral-line: var(--k-neutral-line);
+  --color-event-fill: var(--k-event-fill);
+  --color-event-bar: var(--k-event-bar);
+  --color-event-ink: var(--k-event-ink);
+  --color-event-ink-muted: var(--k-event-ink-muted);
 
   --color-viz-1: var(--k-viz-1);
   --color-viz-2: var(--k-viz-2);
@@ -259,6 +274,9 @@
   --text-footnote--line-height: 1rem;
   --text-caption: 0.6875rem;
   --text-caption--line-height: 0.875rem;
+  /* The time on a calendar event, next to a caption. Nothing smaller, and never body copy. */
+  --text-micro: 0.625rem;
+  --text-micro--line-height: 0.875rem;
 
   /* Space: Tailwind's 4px step already matches Kobo Space (p-4 = Space.lg = 16). These add the named keylines. */
   --spacing-gutter: 1rem;

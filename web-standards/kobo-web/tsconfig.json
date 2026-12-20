@@ -12,6 +12,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "noUncheckedSideEffectImports": false,
     "noEmit": true,
     "types": ["vitest/globals", "@testing-library/jest-dom"]
   },

@@ -16,11 +16,14 @@ export function chatSystemPrompt() {
 
 /**
  * The context sent with Paolo's message: the time, the plan with ids, the last week's plan changes, and the profile.
- * @param {{ today: string, time: string, timeZone: string, plan: string, profileMd: string, changes?: string | null, activities?: string | null }} p
+ * `live`: the Lift workout he is doing right now (live-workout.mjs), first after the time, as it is what he means by
+ * "my workout" while one is under way.
+ * @param {{ today: string, time: string, timeZone: string, plan: string, profileMd: string, changes?: string | null, activities?: string | null, live?: string | null }} p
  */
-export function chatContext({ today, time, timeZone, plan, profileMd, changes = null, activities = null }) {
+export function chatContext({ today, time, timeZone, plan, profileMd, changes = null, activities = null, live = null }) {
   return [
     `<now>\nToday is ${today}, ${time} (${timeZone}).\n</now>`,
+    ...(live ? [`<workout_in_progress>\n${live}\n</workout_in_progress>`] : []),
     `<plan>\n${plan}\n</plan>`,
     // What he recorded and which workout each counts for: so Coach can see a wrong match and link the right one.
     ...(activities ? [`<activities>\n${activities}\n</activities>`] : []),

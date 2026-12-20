@@ -8,7 +8,7 @@ import { diffPlans, gaveUp } from './draft.mjs';
 import { loadRange } from './month';
 import { homeWeek, loadPlanningContext, loadWeekView, type CalendarBlock, type PlanningContext, type WeekWhere } from './planning-context';
 import { convert, zoneOf } from './where.mjs';
-import { acceptedWeeks, planOf, weekProposal, type Proposal } from './proposals';
+import { acceptedWeeks, planOf, proposalById, weekProposal, type Proposal } from './proposals';
 import { defaultPlanWeek } from './planner-steps.mjs';
 import { addDays, mondayOf, sportOf, todayIn } from './week.mjs';
 
@@ -48,14 +48,17 @@ export type PlannerWeek = {
 
 const HARD = /threshold|vo2|tempo|interval|sweet ?spot|race|test|hill repeats|fartlek/i;
 
-/** The draft's events for the screen. Rows from checkPlan carry sport and TSS; the plan JSON keeps the index. */
-function eventsOf(plan: unknown, proposal: Proposal, where: WeekWhere): DraftEvent[] {
+/**
+ * The draft's events for the screen. Rows from checkPlan carry sport and TSS; the plan JSON keeps the index. Without
+ * `where`, the times stay as written: a draft being written is already on each day's own clock (stampZones).
+ */
+function eventsOf(plan: unknown, proposal: Proposal, where: WeekWhere | null): DraftEvent[] {
   const events = ((plan as { events?: unknown[] } | null)?.events ?? []) as Record<string, unknown>[];
   return events.map((e, index) => {
     const row = proposal.rows.find((r) => r.id === `${proposal.weekStart}#${index}`);
     const start = String(e.start ?? '');
     const intensity = String(row?.intensity ?? e.intensity ?? '');
-    return local(where, {
+    const event: DraftEvent = {
       timeZone: typeof e.timeZone === 'string' && e.timeZone ? e.timeZone : HOME_TZ,
       index,
       title: String(e.title ?? ''),
@@ -67,8 +70,19 @@ function eventsOf(plan: unknown, proposal: Proposal, where: WeekWhere): DraftEve
       why: (e.why as string) ?? null,
       description: (e.description as string) ?? null,
       tss: row?.tss ?? null,
-    });
+    };
+    return where ? local(where, event) : event;
   });
+}
+
+/** The draft so far (GET /api/plan/draft): what changes on the screen while Coach writes. */
+export type DraftSoFar = Pick<Proposal, 'id' | 'status' | 'live' | 'review'> & { events: DraftEvent[] };
+
+/** The request `id` as it is now, in one read of the proposal and its plan. Null when there is none. */
+export async function loadDraftSoFar(userId: string, id: string): Promise<DraftSoFar | null> {
+  const [proposal, plan] = await Promise.all([proposalById(userId, id), planOf(userId, id)]);
+  if (!proposal) return null;
+  return { id, status: proposal.status, live: proposal.live, review: proposal.review, events: eventsOf(plan, proposal, null) };
 }
 
 /** A session on the clock of the day it lands on: 07:00 in Zurich is shown at 07:00, on Zurich's day. */
