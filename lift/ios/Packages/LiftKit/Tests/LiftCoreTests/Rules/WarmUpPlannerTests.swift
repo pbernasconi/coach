@@ -10,17 +10,17 @@ import Testing
 
     @Test func rampsAPoundBarbellLift() {
         let plan = WarmUpPlanner.plan(working: .lb(225), equipment: .barbell)
-        #expect(plan == Self.ramp([(10, 45), (5, 110), (3, 155), (1, 190)], .lb))
+        #expect(plan == Self.ramp([(10, 45), (5, 135)], .lb))
     }
 
     @Test func rampsAtTheThreshold() {
         #expect(
             WarmUpPlanner.plan(working: .lb(135), equipment: .barbell)
-                == Self.ramp([(10, 45), (5, 65), (3, 95), (1, 115)], .lb)
+                == Self.ramp([(10, 45), (5, 80)], .lb)
         )
         #expect(
             WarmUpPlanner.plan(working: .kg(60), equipment: .barbell)
-                == Self.ramp([(10, 20), (5, 30), (3, 42.5), (1, 50)], .kg)
+                == Self.ramp([(10, 20), (5, 35)], .kg)
         )
     }
 
@@ -40,20 +40,21 @@ import Testing
     @Test func dropsDuplicatesAndAnythingAtTheWorkingWeight() {
         let onlyFortyFives = PlateSet(unit: .lb, bar: 45, plates: [45])
         #expect(
-            WarmUpPlanner.plan(working: .lb(150), equipment: .barbell, plates: onlyFortyFives)
-                == Self.ramp([(10, 45), (3, 135)], .lb)
-        )
-        #expect(
             WarmUpPlanner.plan(working: .lb(135), equipment: .barbell, plates: onlyFortyFives)
-                == Self.ramp([(10, 45)], .lb)
+                == Self.ramp([(10, 45)], .lb)  // 60% rounds to the bar again
+        )
+        let oneBigPair = PlateSet(unit: .kg, bar: 20, stock: [.init(size: 45, pairs: 1)])
+        #expect(
+            WarmUpPlanner.plan(working: .kg(110), equipment: .barbell, plates: oneBigPair)
+                == Self.ramp([(10, 20)], .kg)  // 60% rounds to the working weight
         )
     }
 
     @Test func roundsEachStepToWhatThePlatesCanMake() {
         let noSmallPlates = PlateSet(unit: .kg, bar: 20, stock: [.init(size: 20, pairs: 4), .init(size: 5, pairs: 1)])
         #expect(
-            WarmUpPlanner.plan(working: .kg(100), equipment: .barbell, plates: noSmallPlates)
-                == Self.ramp([(10, 20), (5, 60), (3, 70)], .kg)  // 85% rounds to 70 again
+            WarmUpPlanner.plan(working: .kg(110), equipment: .barbell, plates: noSmallPlates)
+                == Self.ramp([(10, 20), (5, 70)], .kg)  // 66 kg rounds to 70
         )
     }
 
@@ -61,15 +62,15 @@ import Testing
         let light = PlateSet(unit: .kg, bar: 15, stock: [.init(size: 10, pairs: 2), .init(size: 2.5, pairs: 2)])
         #expect(
             WarmUpPlanner.plan(working: .kg(60), equipment: .barbell, plates: light)
-                == Self.ramp([(10, 15), (5, 25), (3, 40), (1, 55)], .kg)
+                == Self.ramp([(10, 15), (5, 35)], .kg)
         )
     }
 
     @Test func pairLimitsCapTheRamp() {
         let onePair = PlateSet(unit: .lb, bar: 45, stock: [.init(size: 45, pairs: 1), .init(size: 25, pairs: 1)])
         #expect(
-            WarmUpPlanner.plan(working: .lb(225), equipment: .barbell, plates: onePair)
-                == Self.ramp([(10, 45), (5, 95), (3, 135), (1, 185)], .lb)
+            WarmUpPlanner.plan(working: .lb(315), equipment: .barbell, plates: onePair)
+                == Self.ramp([(10, 45), (5, 185)], .lb)
         )
     }
 }

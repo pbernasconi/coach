@@ -3,9 +3,9 @@ import Foundation
 /// The warm-up every lift workout starts with: a short checklist (easy cardio and a few prep moves) and warm-up sets
 /// planned as real "W" rows before the working sets.
 ///
-/// - Heavy day (a barbell lift heavy enough for `WarmUpPlanner`): the full ramp (bar ×10, ~50% ×5, ~70% ×3, ~85% ×1)
-///   on the first such lift only; each later heavy barbell lift gets one set at about 60% ×5, since the same muscles
-///   are already warm. Checklist: 5 min easy cardio and four prep moves.
+/// - Heavy day (a barbell lift heavy enough for `WarmUpPlanner`): the ramp (bar ×10, ~60% ×5) on the
+///   first such lift only; each later heavy barbell lift gets one set at about 60% ×5, since the same muscles
+///   are already warm. Checklist: 2–3 min of easy cardio.
 /// - Light day (no heavy barbell lift): one feeler set at about half weight ×8 on the first loaded exercise.
 ///   Checklist: 2–3 min of easy cardio and two prep moves.
 public enum WarmUpRecipe {
@@ -27,7 +27,7 @@ public enum WarmUpRecipe {
     public struct Plan: Sendable, Equatable {
         public var sets: [[SetTarget]]
         public var checklist: WarmUpChecklist
-        /// A heavy barbell day: the full ramp and the longer checklist.
+        /// A heavy barbell day: the ramp and the heavy checklist.
         public var isHeavy: Bool
     }
 
@@ -36,15 +36,10 @@ public enum WarmUpRecipe {
     /// The feeler set of a light day.
     static let feeler: (fraction: Double, reps: Int) = (0.5, 8)
 
-    /// The heavy day's checklist: easy cardio (the run to the gym counts), then prep moves with no long holds and no
-    /// jumps. The slow calf raise is the Achilles check. Every move is in the exercise catalog (`catalogID(for:)`), so
-    /// the card can show how it is done.
+    /// The heavy day's checklist: easy cardio only (the run to the gym counts); the empty bar set is the rest of the
+    /// prep. Never empty: a session's saved checklist is what marks its warm-up as planned (`WarmUpWriter`).
     public static let heavyChecklist = [
-        "Easy cardio · 5 min",
-        "World's greatest stretch · 3 / side",
-        "Glute bridge · 10",
-        "Dead bug · 5 / side",
-        "Slow calf raise · 10",
+        "Easy cardio · 2–3 min"
     ]
 
     /// The light day's checklist.

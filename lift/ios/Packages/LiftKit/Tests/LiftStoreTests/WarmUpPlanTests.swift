@@ -18,8 +18,8 @@ import Testing
         _ = try await store.sets.addSet(to: slot.id, kind: .working, target: Fixtures.fiveAt100)
         try await store.sessions.planWarmUp(sessionID: sessionID, gym: .standard)
         let planned = try await detail(sessionID, store)
-        #expect(planned.items[0].sets.map(\.kind) == [.warmUp, .warmUp, .warmUp, .warmUp, .working])
-        #expect(planned.items[0].sets.map(\.position) == [0, 1, 2, 3, 4])
+        #expect(planned.items[0].sets.map(\.kind) == [.warmUp, .warmUp, .working])
+        #expect(planned.items[0].sets.map(\.position) == [0, 1, 2])
         #expect(WarmUpChecklist(note: planned.session.warmUpNote)?.items.count == WarmUpRecipe.heavyChecklist.count)
 
         // Once planned, never again, even after the warm-up sets were removed.
