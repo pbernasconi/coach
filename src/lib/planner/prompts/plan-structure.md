@@ -97,8 +97,8 @@ Zones: prescribe by HR for all but Z5 (HR needs ~5 min at wattage to settle); ca
 - 30–90 min Z1/Z2 (bike mostly Z2; run Z1/low Z2) + strides/sprints. Recover for the next workout.
 
 ### Gym Lift (heavy)
-- Warm-up: Lift plans it into every lift (Paolo, 2026-11-23): 5 min easy cardio (the run to the gym counts), 4 prep
-  moves (no jumps while the Achilles is sore), then warm-up sets up to the first working weight. Don't write it out.
+- Warm-up: Lift plans it into every lift, and it is short (Paolo, 2026-12-26): 2–3 min easy cardio (the run to the gym
+  counts), the empty bar × 10, one set at about 60 % × 5, then the working sets. Don't write it out.
 - 3 × 5: squat, Bulgarian split squats, single-leg RDL, weighted calf raises, [optional] pullups
 - 3–5 reps, work to 3 × 5 at a weight then add weight, 3–5 min rest
 - Short on time: squat + calf raise + curls only
