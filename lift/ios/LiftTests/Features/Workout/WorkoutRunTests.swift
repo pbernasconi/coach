@@ -58,7 +58,7 @@ import Testing
         #expect(workout.totalSets == 3)
         #expect(exercise.name == "Back squat")
         #expect(exercise.target == "3 × 5 @ 100 kg")
-        #expect(exercise.warmUp == "Warm-up: 20×10 · 50×5 · 70×3 · 85×1 kg")
+        #expect(exercise.warmUp == "Warm-up: 20×10 · 60×5 kg")
         #expect(exercise.progression == nil)
         #expect(exercise.sets.map(\.title) == ["Set 1", "Set 2", "Set 3"])
         #expect(exercise.sets.map(\.target) == ["5 @ 100 kg", "5 @ 100 kg", "5 @ 100 kg"])
