@@ -27,7 +27,7 @@ import Testing
 
         #expect(vm.state.editor?.loading?.perSide == [20, 20, 2.5])
         #expect(vm.state.editor?.loading?.holder == .bar(15))
-        #expect(WorkoutRunTests().exercise(vm)?.warmUp == "Warm-up: 15×10 · 50×5 · 70×3 · 85×1 kg")
+        #expect(WorkoutRunTests().exercise(vm)?.warmUp == "Warm-up: 15×10 · 60×5 kg")
     }
 
     @Test func collarsShowWithTheBarAndCountInTheLoad() async {

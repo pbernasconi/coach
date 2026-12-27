@@ -1,12 +1,12 @@
 import Foundation
 
-/// Barbell warm-up ramps: empty bar ×10, then about 50% ×5, 70% ×3 and 85% ×1.
+/// Barbell warm-ups: empty bar ×10, then one set at about 60% ×5 (Paolo, 2026-12-26: short, then the working sets).
 public enum WarmUpPlanner {
     /// Working weights below these get no ramp.
     public static let minimumWorking: [WeightUnit: Double] = [.lb: 135, .kg: 60]
 
     /// The ramp: fraction of the working weight (nil means the empty bar) and reps.
-    private static let steps: [(fraction: Double?, reps: Int)] = [(nil, 10), (0.5, 5), (0.7, 3), (0.85, 1)]
+    private static let steps: [(fraction: Double?, reps: Int)] = [(nil, 10), (0.6, 5)]
 
     /// Warm-up targets for a working weight, each rounded to the nearest loadable weight, with duplicates
     /// removed and nothing at or above the working weight. Empty for non-barbell or light lifts.

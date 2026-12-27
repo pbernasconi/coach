@@ -48,15 +48,15 @@ import Testing
         #expect(detail.items.flatMap(\.sets).allSatisfy { $0.status == .planned })
         // The squat's warm-up ramp comes first; the dumbbell bench has no load, so no warm-up set.
         let ramp = detail.items[0].sets.prefix { $0.kind == .warmUp }
-        #expect(ramp.map(\.target.weight) == [.kg(20), .kg(40), .kg(55), .kg(67.5)])
-        #expect(detail.items[0].sets.map(\.position) == Array(0..<7))
+        #expect(ramp.map(\.target.weight) == [.kg(20), .kg(47.5)])
+        #expect(detail.items[0].sets.map(\.position) == Array(0..<5))
         #expect(WarmUpChecklist(note: detail.session.warmUpNote) == WarmUpChecklist(items: WarmUpRecipe.heavyChecklist))
         let entities = try await store.pendingOutbox().map(\.entity)
         #expect(entities.filter { $0 == .session }.count == 2)  // inserted, then its warm-up note
         #expect(entities.filter { $0 == .sessionExercise }.count == 2)
-        // 5 sets and 4 warm-up sets inserted, then the squat's 3 working sets moved down for the ramp.
+        // 5 sets and 2 warm-up sets inserted, then the squat's 3 working sets moved down for the ramp.
         let setEntries: Int = entities.filter { $0 == .set }.count
-        #expect(setEntries == 12)
+        #expect(setEntries == 10)
     }
 
     @Test func aSessionFromACoachsListHasItsExercisesSetsAndRepsAndNoTemplate() async throws {
