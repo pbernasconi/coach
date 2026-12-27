@@ -5,11 +5,13 @@ import LiftCore
 /// Writes planned exercises and sets into a session inside the caller's transaction: one session exercise per slot,
 /// stamped with the library exercise's name, load mode and equipment (DATA-6), and `slot.sets` planned sets whose
 /// target `SlotPlanner` works out from the exercise's last two logged sessions, in load steps `gym` can make.
+/// `calendar` says which day it is.
 struct SessionBuilder {
     let store: StoreWriter
     let db: Database
     let stamp: Date
     let gym: GymSetup
+    let calendar: Calendar
 
     /// Inserts a session named after `template` on `day` with the template's exercises, planned sets and warm-up.
     func session(from template: TemplateRecord, on day: LocalDay, unit: WeightUnit) throws -> SessionRecord {
@@ -49,15 +51,18 @@ struct SessionBuilder {
         }
     }
 
-    /// The done sets of the latest two sessions that logged `exerciseID`, newest first, leaving out `sessionID`, and
-    /// the day of the latest one.
-    func history(of exerciseID: UUID, excluding sessionID: UUID? = nil) throws -> (
-        last: [LoggedSet], previous: [LoggedSet], lastDay: LocalDay?
-    ) {
-        let entries = try ExerciseHistoryQuery.entries(db, exerciseID: exerciseID, limit: 3)
-            .filter { $0.session.id != sessionID }
-        let sets = entries.prefix(2).map { $0.sets.map(\.loggedSet) }
-        return (sets.first ?? [], sets.dropFirst().first ?? [], entries.first?.session.day)
+    /// The days before `day` with working sets of `exerciseID` still to do. Only from today on: a session planned for
+    /// an earlier day was missed.
+    private func plannedDays(of exerciseID: UUID, before day: LocalDay) throws -> [LocalDay] {
+        try SessionQueries.details(db, from: LocalDay(stamp, calendar: calendar), through: day.adding(days: -1))
+            .filter { detail in
+                detail.session.finishedAt == nil
+                    && detail.items.contains { item in
+                        item.exercise.exerciseID == exerciseID
+                            && item.sets.contains { $0.status == .planned && $0.kind != .warmUp }
+                    }
+            }
+            .map(\.session.day)
     }
 
     /// What a planned session exercise starts with: the library name, load mode and equipment, the slot's rest and
@@ -91,14 +96,17 @@ struct SessionBuilder {
         )
         try store.insertRow(record, at: stamp, db)
         let unit = session.unitsAtLog
-        let (last, previous, lastDay) = try history(of: slot.exerciseID, excluding: session.id)
+        let history = try ExerciseHistoryQuery.latest(db, exerciseID: slot.exerciseID, excluding: session.id)
         let target = SlotPlanner.target(
             for: slot,
-            last: last,
-            previous: previous,
+            last: history.last,
+            previous: history.previous,
             increment: gym.increment(for: equipment, in: unit),
             unit: unit,
-            daysSinceLast: lastDay.map { session.day.daysSinceEpoch - $0.daysSinceEpoch }
+            daysOff: try history.lastDay.map { lastDay in
+                let planned = try plannedDays(of: slot.exerciseID, before: session.day)
+                return SlotPlanner.daysOff(from: lastDay, planned: planned, to: session.day)
+            }
         )
         for index in 0..<max(1, slot.sets) {
             let set = SetRecord(

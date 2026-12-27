@@ -63,9 +63,29 @@ import Testing
             last: Self.sets([5, 5, 5], .kg(80)),
             increment: Self.increment,
             unit: .kg,
-            daysSinceLast: days
+            daysOff: days
         )
         #expect(target == expected)
+    }
+
+    @Test(arguments: [
+        // Days after the last logged session: the planned ones, this one, and the longest run without the exercise.
+        ([Int](), 20, 20),
+        ([7, 14], 20, 7),
+        ([14, 7], 20, 7),  // in any order
+        ([13], 20, 13),
+        ([16], 20, 16),  // the break counts for the sessions after it too
+        ([-7, 0, 20, 30], 20, 20),  // only the days in between
+        ([], -3, -3),
+    ])
+    func plannedDaysSplitTheDaysOff(planned: [Int], day: Int, expected: Int) {
+        let last = LocalDay(year: 2026, month: 3, day: 2)
+        let daysOff = SlotPlanner.daysOff(
+            from: last,
+            planned: planned.map { last.adding(days: $0) },
+            to: last.adding(days: day)
+        )
+        #expect(daysOff == expected)
     }
 
     @Test func aBreakWithoutLoadKeepsBodyweight() {
@@ -74,7 +94,7 @@ import Testing
             last: Self.sets([10, 10, 8], nil),
             increment: Self.increment,
             unit: .kg,
-            daysSinceLast: 30
+            daysOff: 30
         )
         #expect(target == SetTarget(reps: 8, repRange: 8...10))
     }

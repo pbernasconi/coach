@@ -14,6 +14,13 @@ public struct TestStore: Sendable {
     public let templates: LiveTemplateRepository
     public let plans: LiveWorkoutPlanRepository
 
+    /// UTC, so a test's day never depends on the machine.
+    public static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
     /// A fresh store; `gym` is the plates that planned barbell loads must fit.
     public static func make(gym: GymSetup = .standard) throws -> TestStore {
         try TestStore(database: .inMemory(), ids: IDSequence(), now: ManualNow(), gym: gym)
@@ -30,6 +37,12 @@ public struct TestStore: Sendable {
         sets = LiveSetRepository(database: database, now: clock, makeID: makeID)
         outbox = LiveOutboxRepository(database: database)
         templates = LiveTemplateRepository(database: database, now: clock, makeID: makeID)
-        plans = LiveWorkoutPlanRepository(database: database, now: clock, makeID: makeID, gym: { gym })
+        plans = LiveWorkoutPlanRepository(
+            database: database,
+            now: clock,
+            makeID: makeID,
+            calendar: Self.calendar,
+            gym: { gym }
+        )
     }
 }

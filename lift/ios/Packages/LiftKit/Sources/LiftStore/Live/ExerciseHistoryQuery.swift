@@ -4,6 +4,16 @@ import LiftCore
 
 /// The query behind `ExerciseHistoryRepository`: live rows only, logged sets only.
 enum ExerciseHistoryQuery {
+    /// The done sets of the latest two sessions that logged `exerciseID`, newest first, leaving out `sessionID`, and
+    /// the day of the latest one.
+    static func latest(_ db: Database, exerciseID: UUID, excluding sessionID: UUID? = nil) throws -> (
+        last: [LoggedSet], previous: [LoggedSet], lastDay: LocalDay?
+    ) {
+        let entries = try entries(db, exerciseID: exerciseID, limit: 3).filter { $0.session.id != sessionID }
+        let sets = entries.prefix(2).map { $0.sets.map(\.loggedSet) }
+        return (sets.first ?? [], sets.dropFirst().first ?? [], entries.first?.session.day)
+    }
+
     static func entries(_ db: Database, exerciseID: UUID, limit: Int) throws -> [ExerciseHistoryEntry] {
         guard limit > 0 else { return [] }
         let slots =

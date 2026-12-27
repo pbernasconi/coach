@@ -101,7 +101,7 @@ struct E2EDevice {
         sessions = LiveSessionRepository(database: database, now: clock, makeID: makeID)
         sets = LiveSetRepository(database: database, now: clock, makeID: makeID)
         templates = LiveTemplateRepository(database: database, now: clock, makeID: makeID)
-        plans = LiveWorkoutPlanRepository(database: database, now: clock, makeID: makeID)
+        plans = LiveWorkoutPlanRepository(database: database, now: clock, makeID: makeID, calendar: TestStore.calendar)
         outbox = LiveOutboxRepository(database: database)
         state = LiveSyncStateRepository(database: database, makeID: makeID)
         transport = RecordingTransport(baseURL: baseURL, token: token)

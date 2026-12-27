@@ -24,6 +24,7 @@ import { join } from 'node:path';
 import { connect } from '../src/db/neon.mjs';
 import { HOME_TZ, pushWeek } from '../src/lib/calendar-sync/push.mjs';
 import { intensityText, mergeDescription, planEntries } from '../src/lib/plan/lift-plan.mjs';
+import { loadLiftPlanRows } from '../src/lib/plan/lift-plan-rows.mjs';
 import { loadLiftRepairs } from '../src/lib/plan/lift-repairs.mjs';
 
 const SERVER = process.env.LIFT_SYNC_BASE_URL ?? 'https://coach.paolobernasconi.com';
@@ -51,21 +52,12 @@ for (const r of repairs) {
   await sql`UPDATE training_plan_activities SET lift_template = ${r.template}, lift_session_id = ${r.sessionId}, change_source = 'script', updated_at = NOW() WHERE id = ${r.id}`;
 }
 
-const rows = await sql`
-  SELECT a.id, to_char(a.scheduled_date, 'YYYY-MM-DD') AS day, a.status, a.lift_template, a.lift_session_id,
-    a.description, to_char(p.week_start_date, 'YYYY-MM-DD') AS week
-  FROM training_plan_activities a JOIN training_plans p ON p.id = a.plan_id
-  WHERE p.user_id = ${user.id} AND a.scheduled_date >= ${today} AND a.scheduled_date < ${last}::date + 1
-    AND (a.lift_template IS NOT NULL OR a.lift_session_id IS NOT NULL)
-  ORDER BY a.scheduled_date, a.sort_order`;
-const past = await sql`
-  SELECT a.lift_session_id FROM training_plan_activities a JOIN training_plans p ON p.id = a.plan_id
-  WHERE p.user_id = ${user.id} AND a.scheduled_date < ${today} AND a.lift_session_id IS NOT NULL`;
+const { rows, linkedElsewhere } = await loadLiftPlanRows(sql, user.id, today, last);
 const ledger = Array.isArray(user.settings?.liftPlanned) ? user.settings.liftPlanned : [];
 const entries = planEntries(
   rows.map((r) => ({ id: r.id, day: r.day, status: r.status, liftTemplate: r.lift_template, liftSessionId: r.lift_session_id })),
   ledger,
-  new Set(past.map((r) => r.lift_session_id)),
+  linkedElsewhere,
 );
 if (entries.length === 0) {
   console.log(`No strength workouts with a Lift template from ${today} to ${last}.`);
@@ -77,7 +69,8 @@ writeFileSync(join(dir, 'plan.json'), JSON.stringify(entries, null, 2));
 const tool = ['run', '-q', '--package-path', 'lift/tools/LiftSeed', 'LiftSeed', '--db', join(dir, 'lift.sqlite'),
   '--server', SERVER, '--plan', join(dir, 'plan.json'), '--out', join(dir, 'out.json')];
 if (!dryRun) tool.push('--push');
-execFileSync('swift', tool, { stdio: ['ignore', 'inherit', 'inherit'], env: process.env });
+// TZ: Lift's today is the home day, also on GitHub's runner (UTC).
+execFileSync('swift', tool, { stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, TZ: HOME_TZ } });
 const results = JSON.parse(readFileSync(join(dir, 'out.json'), 'utf8'));
 
 if (dryRun) {

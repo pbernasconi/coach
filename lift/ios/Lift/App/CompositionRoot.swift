@@ -79,7 +79,13 @@ enum CompositionRoot {
             exercises: LiveExerciseRepository(database: database, now: now, makeID: makeID),
             sets: sets,
             templates: LiveTemplateRepository(database: database, now: now, makeID: makeID),
-            plans: LiveWorkoutPlanRepository(database: database, now: now, makeID: makeID, gym: { gym.setup }),
+            plans: LiveWorkoutPlanRepository(
+                database: database,
+                now: now,
+                makeID: makeID,
+                calendar: appCalendar,
+                gym: { gym.setup }
+            ),
             history: sessions,
             workoutEvents: workoutEvents,
             now: now,

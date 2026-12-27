@@ -14,7 +14,8 @@ export const LIFT_MARKER = '— Lift session (log each set in Lift) —';
  * @param {{ id: string, day: string, status: string, liftTemplate: string | null, liftSessionId: string | null }[]} rows
  *   plan workouts from today on that have a template or a session
  * @param {string[]} ledger Lift sessions this script made before (users.settings.liftPlanned)
- * @param {Set<string>} linkedElsewhere session ids linked by plan workouts outside `rows` (past days), never removed
+ * @param {Set<string>} linkedElsewhere session ids linked by plan workouts outside `rows` (past days, and days after
+ *   the script's window), never removed
  */
 export function planEntries(rows, ledger, linkedElsewhere = new Set()) {
   const entries = [];
