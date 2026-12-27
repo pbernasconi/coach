@@ -16,7 +16,8 @@ import LiftSync
 // --plan: [{ "key", "day": "YYYY-MM-DD", "template": name, "sessionId": uuid | null, "remove": bool }]. Without a live
 //   session it plans one from the template (LiveWorkoutPlanRepository: targets from the template and progression).
 //   A session with a logged set, or one that was started, is never changed. Otherwise the session moves to `day` and
-//   its sets are planned again from the template (fresh progression), or it is removed with "remove".
+//   its sets are planned again from the template (fresh progression), or it is removed with "remove". Today is the day
+//   in the zone of TZ.
 //   --out writes every session as planned: exercises, sets, targets and anything logged.
 // --add: [{ "template": name | "*", "unless": [text], "except": [text], "exercise": slot as in --templates }]. Adds
 //   the slot to the end of the template ("*": every template not named by another entry), unless one of its exercises
@@ -143,7 +144,7 @@ let makeID: @Sendable () -> UUID = { UUID() }
 let exercises = LiveExerciseRepository(database: database, now: now, makeID: makeID)
 let templates = LiveTemplateRepository(database: database, now: now, makeID: makeID)
 let sessions = LiveSessionRepository(database: database, now: now, makeID: makeID)
-let plans = LiveWorkoutPlanRepository(database: database, now: now, makeID: makeID)
+let plans = LiveWorkoutPlanRepository(database: database, now: now, makeID: makeID, calendar: .current)  // zone: TZ
 
 // Pull first, so templates, the library and the history are the server's before anything is planned.
 var engine: SyncEngine?
@@ -273,6 +274,16 @@ func detail(_ id: UUID) async -> SessionDetail? {
     await first(sessions.observeSession(id: id)) ?? nil
 }
 
+func existing(_ entry: PlanEntry) async -> SessionDetail? {
+    guard let id = entry.sessionId.flatMap(UUID.init(uuidString:)) else { return nil }
+    return await detail(id)
+}
+
+func isStarted(_ detail: SessionDetail) -> Bool {
+    detail.session.startedAt != nil || detail.session.finishedAt != nil
+        || detail.items.contains { $0.sets.contains { $0.status != .planned } }
+}
+
 func planned(_ key: String, _ status: String, _ detail: SessionDetail?) -> PlannedSession {
     guard let detail else { return PlannedSession(key: key, status: status, sessionId: nil, day: nil, title: nil, exercises: []) }
     let items = detail.items.map { item in
@@ -310,23 +321,26 @@ var results: [PlannedSession] = []
 if let path = value("--plan") {
     let entries = try JSONDecoder().decode([PlanEntry].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
     let liveTemplates = await first(templates.observeTemplates()) ?? []
+    // Every session gets its day (or goes) before any sets are planned: the loads follow the days between sessions.
     for entry in entries {
         guard let day = localDay(entry.day) else { fail("bad day \(entry.day) for \(entry.key)") }
-        let existing = await entry.sessionId.flatMap(UUID.init(uuidString:)).asyncMap { await detail($0) } ?? nil
-        let touched = existing.map { d in
-            d.session.startedAt != nil || d.session.finishedAt != nil
-                || d.items.contains { $0.sets.contains { $0.status != .planned } }
-        } ?? false
-        if let existing, touched {
+        guard let session = await existing(entry), !isStarted(session) else { continue }
+        if entry.remove == true {
+            _ = try await sessions.reschedule(session.session.id, .remove)
+            log("\(entry.day) \(session.session.title): removed")
+        } else if session.session.day != day {
+            _ = try await sessions.reschedule(session.session.id, .move(to: day))
+        }
+    }
+    for entry in entries {
+        guard let day = localDay(entry.day) else { fail("bad day \(entry.day) for \(entry.key)") }
+        let existing = await existing(entry)
+        if let existing, isStarted(existing) {
             log("\(entry.day) \(existing.session.title): started or logged, not changed")
             results.append(planned(entry.key, "logged", existing))
             continue
         }
         if entry.remove == true {
-            if let existing {
-                _ = try await sessions.reschedule(existing.session.id, .remove)
-                log("\(entry.day) \(existing.session.title): removed")
-            }
             results.append(planned(entry.key, "removed", nil))
             continue
         }
@@ -334,7 +348,6 @@ if let path = value("--plan") {
             let template = liveTemplates.first(where: { $0.name.lowercased() == name.lowercased() })
         else { fail("no Lift template named \(entry.template ?? "(none)") for \(entry.key)") }
         if let existing {
-            if existing.session.day != day { _ = try await sessions.reschedule(existing.session.id, .move(to: day)) }
             _ = try await plans.changeTemplate(of: existing.session.id, to: template.id)
             results.append(planned(entry.key, "refreshed", await detail(existing.session.id)))
         } else {
@@ -364,11 +377,4 @@ if push, let engine {
     log("push: \(await engine.syncNow())")
 } else {
     log("dry run: nothing pushed (add --push)")
-}
-
-extension Optional {
-    func asyncMap<T>(_ transform: (Wrapped) async throws -> T) async rethrows -> T? {
-        guard let self else { return nil }
-        return try await transform(self)
-    }
 }

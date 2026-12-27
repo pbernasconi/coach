@@ -3,18 +3,21 @@ import GRDB
 import LiftCore
 
 /// GRDB-backed `WorkoutPlanRepository`. Planned barbell loads go up in steps the person's plates can make (`gym`, read
-/// at each write, so a change in Settings applies to the next plan).
+/// at each write, so a change in Settings applies to the next plan). `calendar` says which day it is.
 public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
     private let store: StoreWriter
+    private let calendar: Calendar
     private let gym: @Sendable () -> GymSetup
 
     public init(
         database: LiftDatabase,
         now: @escaping @Sendable () -> Date,
         makeID: @escaping @Sendable () -> UUID,
+        calendar: Calendar,
         gym: @escaping @Sendable () -> GymSetup = { .standard }
     ) {
         store = StoreWriter(writer: database.writer, now: now, makeID: makeID)
+        self.calendar = calendar
         self.gym = gym
     }
 
@@ -25,7 +28,7 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
         let gym = gym()
         return try await store.transaction { db, stamp in
             let template = try TemplateQueries.liveTemplate(db, id: templateID)
-            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym, calendar: calendar)
             return try builder.session(from: template, on: day, unit: unit)
         }
     }
@@ -59,7 +62,7 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
                     note: item.note
                 )
             }
-            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym, calendar: calendar)
             try builder.append(slots, to: session)
             return try builder.planWarmUp(session)
         }
@@ -70,8 +73,8 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
         let gym = gym()
         return try await store.transaction { db, stamp in
             let session = try SessionQueries.liveSession(db, id: sessionID)
-            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
-            let last = try builder.history(of: exercise.id, excluding: sessionID).last
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym, calendar: calendar)
+            let last = try ExerciseHistoryQuery.latest(db, exerciseID: exercise.id, excluding: sessionID).last
             let slot = SlotPlanner.slot(id: store.makeID(), exercise: exercise, last: last)
             guard let added = try builder.append([slot], to: session).first else {
                 throw AppError(.unknown, detail: "addExercise")
@@ -115,7 +118,7 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
             session.templateID = template.id
             session = try store.updateRow(session, at: stamp, db)
             let slots = try TemplateQueries.liveSlots(db, templateID: templateID).map(\.slot)
-            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+            let builder = SessionBuilder(store: store, db: db, stamp: stamp, gym: gym, calendar: calendar)
             let added = try builder.append(slots, to: session)
             _ = try builder.planWarmUp(session)
             return TemplateChangeUndo(
@@ -162,7 +165,7 @@ public struct LiveWorkoutPlanRepository: WorkoutPlanRepository {
                 guard let templateID = session.templateID, !taken.contains(day),
                     let template = try TemplateRecord.fetchOne(db, key: templateID), template.deletedAt == nil
                 else { continue }
-                let planned = try SessionBuilder(store: store, db: db, stamp: stamp, gym: gym)
+                let planned = try SessionBuilder(store: store, db: db, stamp: stamp, gym: gym, calendar: calendar)
                     .session(from: template, on: day, unit: session.unitsAtLog)
                 created.append(planned.id)
                 taken.insert(day)

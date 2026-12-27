@@ -75,6 +75,8 @@ already done around it. The build keeps going around these; nothing here blocks 
   plans a day from one, changes a planned day to another, or copies this week's template days to next week. A
   session planned from a template starts at the last session's load, plus one increment once every set hit the
   top of the range; after 14 days or more without the exercise, about 90% of the last load (`SlotPlanner.breakDays`).
+  A planned session with the exercise splits that gap (a missed one does not), so sessions planned weeks ahead keep
+  the load.
   No multi-week program (periodisation) yet. Coach plans its strength workouts as Lift sessions through
   `tools/LiftSeed` (`scripts/lift-plan.mjs`).
 
