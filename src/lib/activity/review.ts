@@ -16,7 +16,7 @@ import { PROMPT_VERSION, REVIEW_PROMPT, SOURCES } from '@/lib/planner/prompt-sou
 import type { StructuredWorkout } from '@/lib/plan/queries';
 import { loadThresholds } from '@/lib/strava-sync/thresholds.mjs';
 import { thresholdValues } from '@/lib/strava-sync/tss.mjs';
-import { ANCHORS } from '@/lib/workouts/steps.mjs';
+import { anchorsFromThresholds } from '@/lib/workouts/steps.mjs';
 import { analyzeAdherence } from './adherence.mjs';
 import { loadActivity, loadActivityContext, type ActivityContext, type ActivityView } from './queries';
 import { parseReview, REVIEW_EFFORT, REVIEW_MODEL, REVIEW_MONTHLY_CAP_USD, REVIEW_SCHEMA, reviewInput, reviewKey } from './review.mjs';
@@ -40,7 +40,7 @@ async function basisOf(userId: string, v: ActivityView, ctx: ActivityContext | n
     loadThresholds(sql, userId).then(thresholdValues).catch(() => null),
     loadFeedback(userId, [`strava:${v.stravaId}`], planned.id).catch(() => null),
   ]);
-  const anchors = { lthr: ANCHORS.lthr, ftp: ANCHORS.ftp, maxHr: ANCHORS.maxHr, paceS: thresholds?.runPaceS ?? null };
+  const anchors = { ...anchorsFromThresholds(thresholds, steps.sport), paceS: thresholds?.runPaceS ?? null };
   const analysis = analyzeAdherence({ workout: steps as never, sport: steps.sport, series: v.series, laps: v.laps, anchors }) as Analysis | null;
   if (!analysis) return null;
   const fb = feedback ? { feel: feedback.feel, rpe: feedback.rpe, comment: feedback.comment } : null;

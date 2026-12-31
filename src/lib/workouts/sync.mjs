@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { toGarmin } from './garmin.mjs';
+import { ANCHORS } from './steps.mjs';
 import { toZwo } from './zwo.mjs';
 
 /** Which device a planned workout goes to: 'garmin' (runs), 'zwift' (every ride, so Paolo can ride it indoors), or null. */
@@ -47,11 +48,11 @@ export function intervalsEvent(row) {
 }
 
 /** What the device gets for a plan workout, or null when it goes to another device (or none). */
-export function payloadFor(target, row) {
+export function payloadFor(target, row, anchors = ANCHORS) {
   if (deviceOf(row) !== DEVICE_OF_TARGET[target]) return null;
   if (target === 'intervals') return { date: row.day, event: intervalsEvent(row) };
   if (target === 'garmin') {
-    return { date: row.day, workout: toGarmin(row.steps, { name: `Coach · ${plainName(row.title)}`, description: noteOf(row) }) };
+    return { date: row.day, workout: toGarmin(row.steps, { name: `Coach · ${plainName(row.title)}`, description: noteOf(row) }, anchors) };
   }
   const day = row.day;
   const safe = plainName(row.title).replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim().slice(0, 50);
@@ -69,15 +70,16 @@ export const hashOf = (payload) => createHash('sha1').update(JSON.stringify(payl
  * @param {'garmin' | 'zwift' | 'intervals'} target
  * @param {object[]} rows plan workouts in the window (id, day, title, workout_type, status, description, steps)
  * @param {{ activity_id: string, remote_id: string, content_hash: string }[]} synced this device's workout_syncs rows
+ * @param {{ ftp: number, lthr: number, maxHr?: number }} [anchors]
  */
-export function planSync(target, rows, synced) {
+export function planSync(target, rows, synced, anchors = ANCHORS) {
   const byId = new Map(synced.map((s) => [s.activity_id, s]));
   const ops = [];
   const seen = new Set();
   for (const r of rows) {
     seen.add(r.id);
     const prior = byId.get(r.id);
-    const payload = payloadFor(target, r);
+    const payload = payloadFor(target, r, anchors);
     if (!payload) {
       if (prior) ops.push({ op: 'delete', activityId: r.id, prior });
       continue;

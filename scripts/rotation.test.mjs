@@ -80,3 +80,16 @@ test('parseType', () => {
   assert.equal(parseType('ride-vo2'), null);
   assert.equal(parseType(null), null);
 });
+
+test('a missed 10k test does not reset test10kDue, and review rating/score are preserved', () => {
+  const plans = [{ weekStart: '2026-10-12', events: [
+    ev('run-threshold-a', '2026-10-14T07:00', { level: 0, done: false, reviewRating: 'missed', reviewScore: 32 }),
+    ev('run-test-10k', '2026-10-17T07:00', { done: false, reviewRating: 'missed', reviewScore: 40 }),
+  ] }];
+  const r = rotationFromPlans(plans, '2026-10-19');
+  assert.equal(r.lastTest10k, null);
+  assert.equal(r.test10kDue, true);
+  assert.equal(r.last['threshold-a'].done, false);
+  assert.equal(r.last['threshold-a'].reviewRating, 'missed');
+  assert.equal(r.last['threshold-a'].reviewScore, 32);
+});

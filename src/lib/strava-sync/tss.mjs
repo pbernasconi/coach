@@ -15,7 +15,7 @@
 
 import { gapSpeeds } from '../activity/streams.mjs';
 
-/** @typedef {{ ftp?: number | null, runLthr?: number | null, rideLthr?: number | null, restingHr?: number | null, runPaceS?: number | null }} Thresholds */
+/** @typedef {{ ftp?: number | null, runLthr?: number | null, rideLthr?: number | null, restingHr?: number | null, runPaceS?: number | null, maxHr?: number | null }} Thresholds */
 /** @typedef {{ time?: number[], heartrate?: (number | null)[], watts?: (number | null)[], velocity_smooth?: (number | null)[], grade_smooth?: (number | null)[] }} Streams */
 /** @typedef {{ np?: number, ngs?: number, hr?: Record<string, number> }} TssInputs */
 /** @typedef {{ value: number | null, source: string | null }} Sourced */
@@ -115,9 +115,9 @@ export function hrIntensity(hr, lthr, restHr) {
  * Garmin's values (lactate threshold HR and pace, from the watch) come before the estimates.
  * @param {{ settings?: Record<string, unknown> | null, stravaFtp?: number | null, stravaHrZones?: { min: number, max: number }[] | null,
  *           restingHr?: number | null, garminLthr?: number | null, garminLtPaceS?: number | null,
- *           best10kS?: number | null, best5kS?: number | null }} src
+ *           best10kS?: number | null, best5kS?: number | null, observedMaxHr?: number | null }} src
  */
-export function resolveThresholds({ settings, stravaFtp, stravaHrZones, restingHr, garminLthr, garminLtPaceS, best10kS, best5kS } = {}) {
+export function resolveThresholds({ settings, stravaFtp, stravaHrZones, restingHr, garminLthr, garminLtPaceS, best10kS, best5kS, observedMaxHr } = {}) {
   const s = settings ?? {};
   /** @param {unknown} v @returns {number | null} */
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
@@ -129,6 +129,8 @@ export function resolveThresholds({ settings, stravaFtp, stravaHrZones, restingH
   };
 
   const zoneLthr = num(stravaHrZones?.[2]?.max);
+  const zoneMaxHr = num(stravaHrZones?.[4]?.min);
+  const obsMaxHr = num(observedMaxHr);
   const garminHr = num(garminLthr);
   const garminPace = num(garminLtPaceS);
   const rested = num(restingHr);
@@ -141,12 +143,15 @@ export function resolveThresholds({ settings, stravaFtp, stravaHrZones, restingH
   // Cycling LTHR is usually 5 to 10 bpm below running LTHR (less muscle mass works).
   const rideLthr = pick(s.rideLthr, runLthr.value != null ? runLthr.value - 5 : null, 'run LTHR − 5');
   const rest = pick(s.restingHr, rested != null ? Math.round(rested) : 50, rested != null ? 'garmin' : 'default');
+  const maxHr = obsMaxHr != null
+    ? pick(s.maxHr, Math.round(obsMaxHr), 'observed (365 d)')
+    : pick(s.maxHr, zoneMaxHr ?? 190, zoneMaxHr ? 'strava zones' : 'default');
   // Threshold pace (about one hour's race pace) is about 4 % slower than 10 km pace, 8 % slower than 5 km pace.
   const est = b10 != null ? Math.round((b10 / 10) * 1.04) : b5 != null ? Math.round((b5 / 5) * 1.08) : null;
   const runPace = garminPace != null
     ? pick(s.runPaceS, Math.round(garminPace), 'garmin')
     : pick(s.runPaceS, est, b10 != null ? 'best 10 km (365 d) + 4 %' : 'best 5 km (365 d) + 8 %');
-  return { ftp, runLthr, rideLthr, restingHr: rest, runPaceS: runPace };
+  return { ftp, runLthr, rideLthr, restingHr: rest, runPaceS: runPace, maxHr };
 }
 
 /**
@@ -161,6 +166,7 @@ export function thresholdValues(t) {
     rideLthr: t.rideLthr.value,
     restingHr: t.restingHr.value,
     runPaceS: t.runPaceS.value,
+    maxHr: t.maxHr.value,
   };
 }
 

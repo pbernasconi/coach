@@ -79,13 +79,15 @@ test('heart-rate intensity is the share of the reserve, capped', () => {
 
 test('thresholds: settings first, then Garmin, then Strava and the estimates', () => {
   const zones = [{ min: 0, max: 122 }, { min: 122, max: 153 }, { min: 153, max: 168 }, { min: 168, max: 182 }, { min: 182, max: -1 }];
-  const t = resolveThresholds({ settings: { ftp: 290 }, stravaFtp: 280, stravaHrZones: zones, restingHr: 40.4, garminLthr: 167, garminLtPaceS: 288, best10kS: 3025 });
-  assert.deepEqual(thresholdValues(t), { ftp: 290, runLthr: 167, rideLthr: 162, restingHr: 40, runPaceS: 288 });
+  const t = resolveThresholds({ settings: { ftp: 290, maxHr: 190 }, stravaFtp: 280, stravaHrZones: zones, restingHr: 40.4, garminLthr: 167, garminLtPaceS: 288, best10kS: 3025 });
+  assert.deepEqual(thresholdValues(t), { ftp: 290, runLthr: 167, rideLthr: 162, restingHr: 40, runPaceS: 288, maxHr: 190 });
   assert.equal(t.ftp.source, 'settings');
   assert.equal(t.runLthr.source, 'garmin');
-  const bare = resolveThresholds({ stravaHrZones: zones, best10kS: 3025 });
-  assert.deepEqual(thresholdValues(bare), { ftp: null, runLthr: 168, rideLthr: 163, restingHr: 50, runPaceS: 315 });
+  assert.equal(t.maxHr.source, 'settings');
+  const bare = resolveThresholds({ stravaHrZones: zones, best10kS: 3025, observedMaxHr: 189.6 });
+  assert.deepEqual(thresholdValues(bare), { ftp: null, runLthr: 168, rideLthr: 163, restingHr: 50, runPaceS: 315, maxHr: 190 });
   assert.equal(bare.runPaceS.source, 'best 10 km (365 d) + 4 %');
+  assert.equal(bare.maxHr.source, 'observed (365 d)');
 });
 
 test('the stored summary gives the same TSS as the streams, for any threshold', async () => {

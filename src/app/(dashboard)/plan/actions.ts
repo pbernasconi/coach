@@ -8,7 +8,8 @@ import { pushWeek } from '@/lib/calendar-sync/push.mjs';
 import { withActuals } from '@/lib/calendar-sync/actuals';
 import { mondayOf } from '@/lib/plan/week.mjs';
 import { moveWorkout, setDone, setSkipped, workoutDate } from '@/lib/plan/queries';
-import { addFromLibrary, createWorkout, duplicateWorkout, loadRange, removeWorkout, restoreWorkout, updateWorkout, type CalendarRange, type WorkoutInput } from '@/lib/plan/month';
+import { addFromLibrary, createWorkout, duplicateWorkout, loadRange, removeWorkout, restoreWorkout, swapRunToZwift, updateWorkout, type CalendarRange, type WorkoutInput } from '@/lib/plan/month';
+import { intervalsClient, syncIntervals } from '@/lib/workouts/intervals.mjs';
 import { MAX_SPAN_WEEKS, spanWeeks } from '@/lib/plan/scroll.mjs';
 import { cookieTimeZone } from '@/lib/plan/timezone';
 import { todayIn } from '@/lib/plan/week.mjs';
@@ -112,6 +113,27 @@ export async function restoreWorkoutAction(row: Record<string, unknown>): Promis
   revalidatePath('/plan');
   pushCalendar(userId, [mondayOf(onDate)]);
   return onDate;
+}
+
+/**
+ * 1-tap swap of a planned run to an equivalent-duration Zwift ride. Updates the plan, pushes Google Calendar, and
+ * immediately pushes the .zwo workout to intervals.icu so Zwift picks it up without waiting for the hourly cron.
+ */
+export async function swapRunToZwiftAction(id: string): Promise<{ date: string; title: string } | { error: string }> {
+  const userId = await user();
+  const swapped = await swapRunToZwift(userId, String(id));
+  if (!swapped) return { error: 'Could not swap this workout to Zwift.' };
+  revalidatePath('/plan');
+  revalidatePath('/');
+  pushCalendar(userId, [mondayOf(swapped.date)]);
+  after(async () => {
+    try {
+      await syncIntervals(sql, userId, intervalsClient(), { from: swapped.date, to: swapped.date });
+    } catch (error) {
+      console.error('Immediate Zwift sync after swap failed:', error);
+    }
+  });
+  return swapped;
 }
 
 /** Saves an edit of a planned workout from the modal. Returns the old and new day, or the problem with the input. */

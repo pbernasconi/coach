@@ -18,6 +18,7 @@ import { Card as PCard, Forecast, Structure, ZoneTime } from './PlannedDetails';
 import LiftView, { liftStats } from './LiftView';
 import { liftHref } from './ItemPreview';
 import SyncStatus from './SyncStatus';
+import SwapToZwiftButton from '@/components/plan/SwapToZwiftButton';
 import EffortLog from './EffortLog';
 import { Description, Header, Hero, StatusChip, longDay, type HeroStat } from './ModalParts';
 import { EditWorkout } from './CreateWorkout';
@@ -80,6 +81,9 @@ export default function PlannedModal({ w, onClose, onCopy, wx, onLiftChanged, on
             )}
             {/* A future workout cannot be done yet (one marked done by mistake can still be unmarked). */}
             {onMarkDone && !rest && w.status !== 'skipped' && (w.status === 'done' || (w.state !== 'done' && w.date <= todayLocal())) && <MarkDone w={w} onMarkDone={onMarkDone} />}
+            {!rest && w.sport === 'run' && w.status !== 'skipped' && w.status !== 'done' && w.state !== 'done' && (
+              <SwapToZwiftButton workoutId={w.id} onSwapped={(day) => onEdited?.({ from: day, to: day })} />
+            )}
             {onSkip && !rest && w.status !== 'done' && <SkipWorkout w={w} onSkip={onSkip} />}
             <SyncStatus w={w} />
             {(onEdited || onCopy || onMove || onRemove) && (

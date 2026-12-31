@@ -17,7 +17,7 @@ export async function loadThresholds(sql, userId) {
 
 /** The inputs of resolveThresholds, from the database. With settings: null they give the automatic values. */
 export async function loadThresholdSources(sql, userId) {
-  const [[u], [p], garmin, [best]] = await Promise.all([
+  const [[u], [p], garmin, [best], [peakHr]] = await Promise.all([
     sql`SELECT settings -> 'thresholds' AS t FROM users WHERE id = ${userId}`,
     sql`SELECT ftp, hr_zones FROM strava_athlete_profile WHERE user_id = ${userId} ORDER BY updated_at DESC LIMIT 1`,
     sql`
@@ -30,6 +30,10 @@ export async function loadThresholdSources(sql, userId) {
       FROM activity_peaks p
       JOIN strava_activities a ON a.user_id = p.user_id AND a.strava_activity_id = p.strava_activity_id
       WHERE p.user_id = ${userId} AND p.metric = 'run' AND a.start_date_local >= NOW() - INTERVAL '365 days'`,
+    sql`
+      SELECT max(max_heartrate) AS max_hr FROM strava_activities
+      WHERE user_id = ${userId} AND start_date_local >= NOW() - INTERVAL '365 days'
+        AND max_heartrate IS NOT NULL AND max_heartrate BETWEEN 150 AND 215`,
   ]);
   const g = Object.fromEntries(garmin.map((r) => [r.metric, Number(r.value)]));
   return {
@@ -41,6 +45,7 @@ export async function loadThresholdSources(sql, userId) {
     garminLtPaceS: g.lactate_threshold_pace_s_per_km ?? null,
     best10kS: best?.best10k != null ? Number(best.best10k) : null,
     best5kS: best?.best5k != null ? Number(best.best5k) : null,
+    observedMaxHr: peakHr?.max_hr != null ? Number(peakHr.max_hr) : null,
   };
 }
 

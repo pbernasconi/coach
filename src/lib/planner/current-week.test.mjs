@@ -17,3 +17,16 @@ test('the current week lists each workout with its status, and how it felt', () 
   assert.match(t, /w2 {2}2026-10-27 --:-- {2}Heavy barbell .*\[SKIPPED \(busy\); changed on the web\]/);
   assert.match(t, /How it went:\n {2}2026-10-26 {2}VO2 A: /);
 });
+
+test('currentWeek formats activity review verdicts onto planned rows', () => {
+  const t = formatWeek({
+    weekStart: '2026-10-26',
+    rows: [
+      { id: 'w1', scheduled_date: '2026-10-26', start_time: '07:00', title: 'VO2 A', intensity: '5×3', duration: 60, tss: 80, status: 'planned' },
+    ],
+    reviews: [
+      { plan_activity_id: 'w1', rating: 'missed', score: 38, headline: 'Steady tempo instead of intervals' },
+    ],
+  });
+  assert.match(t, /\[review: missed \(38\) — Steady tempo instead of intervals\]/);
+});

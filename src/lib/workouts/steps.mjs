@@ -5,22 +5,34 @@
 // Targets are relative to the athlete's anchors, so a new FTP or LTHR changes the watts and beats without new
 // workouts: rides in % of FTP, runs in % of LTHR (plan-structure.md: heart rate for all but Z5). Pure; node --test.
 
-/** Paolo's anchors (src/lib/planner/prompts/plan-structure.md). */
-export const ANCHORS = { ftp: 265, lthr: 168, maxHr: 182 };
+/** Paolo's default anchors; live callers pass loadThresholds() via anchorsFromThresholds(). */
+export const ANCHORS = { ftp: 250, lthr: 171, maxHr: 190 };
 
 /**
- * Coach zones as ranges of the anchors. Power in % of FTP, heart rate in % of LTHR. From the zone table in
- * plan-structure.md at FTP 265 W and LTHR 168 (Z4 top 254–276 W = 96–104 %, 175–182 bpm = 104–108 %).
+ * Coach zones as ranges of the anchors. Power in % of FTP, heart rate in % of LTHR.
+ * At FTP 250 W and LTHR 171 bpm: Z1 103–130, Z2low 130–147 (easy/long run), Z2 130–150, Z2top 145–152,
+ * Z3 152–164, Z4 164–176, Z4top 168–176 (240–260 W), Z5 176–190 (268–300 W).
  */
 export const ZONE_RANGES = {
-  Z1: { power: [45, 55], hr: [60, 72] },
-  Z2: { power: [56, 75], hr: [73, 91] },
-  Z2top: { power: [70, 75], hr: [86, 91] },
-  Z3: { power: [76, 90], hr: [91, 100] },
-  Z4: { power: [91, 105], hr: [100, 108] },
-  Z4top: { power: [96, 104], hr: [104, 108] },
-  Z5: { power: [107, 120], hr: [106, 112] },
+  Z1: { power: [45, 55], hr: [60, 76] },
+  Z2low: { power: [56, 70], hr: [76, 86] },
+  Z2: { power: [56, 75], hr: [76, 88] },
+  Z2top: { power: [70, 75], hr: [85, 89] },
+  Z3: { power: [76, 90], hr: [89, 96] },
+  Z4: { power: [91, 105], hr: [96, 103] },
+  Z4top: { power: [96, 104], hr: [98, 103] },
+  Z5: { power: [107, 120], hr: [103, 111] },
 };
+
+/** Build step/Garmin anchors from thresholdValues(loadThresholds(...)), falling back to ANCHORS. */
+export function anchorsFromThresholds(th, sport = 'run') {
+  const lthr = sport === 'ride' ? (th?.rideLthr ?? th?.runLthr) : th?.runLthr;
+  return {
+    ftp: th?.ftp ?? ANCHORS.ftp,
+    lthr: lthr ?? ANCHORS.lthr,
+    maxHr: th?.maxHr ?? ANCHORS.maxHr,
+  };
+}
 
 /**
  * @typedef {{ type: 'time', s: number } | { type: 'distance', m: number } | { type: 'lap' }} Duration

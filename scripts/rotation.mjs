@@ -58,16 +58,37 @@ export function rotationFromPlans(plans, targetKey) {
 
   const bankEvents = events.flatMap((e) => {
     const t = parseType(e.workoutType);
-    return t ? [{ ...t, date: e.start.slice(0, 10), intensity: e.intensity ?? null, level: e.level ?? null, done: Boolean(e.done) }] : [];
+    return t
+      ? [{
+          ...t,
+          date: e.start.slice(0, 10),
+          intensity: e.intensity ?? null,
+          level: e.level ?? null,
+          done: Boolean(e.done),
+          reviewRating: e.reviewRating ?? null,
+          reviewScore: e.reviewScore ?? null,
+        }]
+      : [];
   });
   const i = nextIndex(bankEvents.map((e) => e.bank));
   const next = [0, 1, 2].map((k) => ORDER[(i + k) % ORDER.length]);
 
   /** The newest of each bank workout: what it was, and whether it was done (then progress it; else repeat). */
   const last = {};
-  for (const e of bankEvents) last[e.bank] = { date: e.date, sport: e.sport, intensity: e.intensity, ...(e.level != null ? { level: e.level } : {}), done: e.done };
+  for (const e of bankEvents) {
+    last[e.bank] = {
+      date: e.date,
+      sport: e.sport,
+      intensity: e.intensity,
+      ...(e.level != null ? { level: e.level } : {}),
+      done: e.done,
+      ...(e.reviewRating ? { reviewRating: e.reviewRating } : {}),
+      ...(e.reviewScore != null ? { reviewScore: e.reviewScore } : {}),
+    };
+  }
 
-  const tests = events.filter((e) => e.workoutType === TEST_10K);
+  // Only completed (not explicitly missed) 10k tests reset the 6-week timer.
+  const tests = events.filter((e) => e.workoutType === TEST_10K && e.done !== false);
   const lastTest = tests.at(-1)?.start.slice(0, 10) ?? null;
   const weeksSinceTest = lastTest
     ? Math.floor((Date.parse(`${targetKey}T00:00:00Z`) - Date.parse(`${lastTest}T00:00:00Z`)) / (7 * 86_400_000))
@@ -83,7 +104,11 @@ export function rotationFromPlans(plans, targetKey) {
   };
 }
 
-/** The rotation for `targetKey` from the user's plans in the database, with done = a Strava activity of that sport that day. */
+/**
+ * The rotation for `targetKey` from the user's plans in the database.
+ * A workout counts as done when a matching Strava activity occurred AND its stored activity_review (if any) did not
+ * rate it missed or mixed — so jogged/aborted quality sessions repeat instead of advancing the level.
+ */
 export async function loadRotation(sql, userId, targetKey) {
   try {
     const rows = await sql`
@@ -93,14 +118,37 @@ export async function loadRotation(sql, userId, targetKey) {
           SELECT 1 FROM strava_activities s
           WHERE s.user_id = p.user_id AND s.start_date_local::date = a.scheduled_date::date
             AND s.sport_type ILIKE CASE WHEN a.workout_type LIKE 'ride-%' THEN '%ride%' ELSE '%run%' END
-        ) AS done
-      FROM training_plans p JOIN training_plan_activities a ON a.plan_id = p.id
+        ) AS has_activity,
+        rev.rating AS review_rating,
+        rev.score AS review_score
+      FROM training_plans p
+      JOIN training_plan_activities a ON a.plan_id = p.id
+      LEFT JOIN LATERAL (
+        SELECT r.review->>'rating' AS rating, (r.analysis->>'score')::int AS score
+        FROM activity_reviews r
+        LEFT JOIN strava_activities s ON s.user_id = r.user_id AND s.strava_activity_id = r.strava_activity_id
+        WHERE r.user_id = p.user_id AND r.status = 'ok'
+          AND (r.plan_activity_id = a.id OR (
+            s.start_date_local::date = a.scheduled_date::date
+            AND s.sport_type ILIKE CASE WHEN a.workout_type LIKE 'ride-%' THEN '%ride%' ELSE '%run%' END
+          ))
+        ORDER BY (r.plan_activity_id = a.id) DESC, r.updated_at DESC
+        LIMIT 1
+      ) rev ON true
       WHERE p.user_id = ${userId} AND p.week_start_date < ${targetKey} AND a.status <> 'skipped'`;
     const byWeek = new Map();
     for (const r of rows) {
       if (!byWeek.has(r.week)) byWeek.set(r.week, { weekStart: r.week, events: [] });
+      const rating = r.review_rating ? String(r.review_rating).toLowerCase() : null;
+      const reviewPassed = !rating || rating === 'nailed' || rating === 'solid';
       byWeek.get(r.week).events.push({
-        workoutType: r.workout_type, start: `${r.day}T${r.start_time ?? '00:00'}`, intensity: r.intensity, level: r.level, done: Boolean(r.done),
+        workoutType: r.workout_type,
+        start: `${r.day}T${r.start_time ?? '00:00'}`,
+        intensity: r.intensity,
+        level: r.level,
+        done: Boolean(r.has_activity) && reviewPassed,
+        reviewRating: rating,
+        reviewScore: r.review_score != null ? Number(r.review_score) : null,
       });
     }
     return rotationFromPlans([...byWeek.values()], targetKey);

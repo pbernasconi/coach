@@ -10,6 +10,7 @@ import { endTimeOf } from './end-time.mjs';
 import { libraryFrom, monthWeeks, weekSummary } from './calendar.mjs';
 import { addDays, matchActivityId, matchWeek, mondayOf, sportOf, sportOfStrava } from './week.mjs';
 import { planSource } from './change-source.mjs';
+import { swapRunToZwiftFields } from './swap-zwift.mjs';
 
 export type Compliance = { level: string; label: string; ratio: number | null; basis: 'duration' | 'tss' | 'sets' | null };
 
@@ -397,6 +398,44 @@ export async function updateWorkout(userId: string, id: string, w: WorkoutInput)
     WHERE id = ${id}`;
   await followWorkoutInLift(id);
   return { from, to: w.date };
+}
+
+/**
+ * Converts a planned run owned by `userId` into an equivalent-duration Zwift ride (keeping quality bank & level, or
+ * turning easy/long runs into steady Z2). Returns the workout date and new title, or null if not found / not a run.
+ */
+export async function swapRunToZwift(userId: string, id: string): Promise<{ date: string; title: string } | null> {
+  const [r] = (await sql`
+    SELECT a.id, a.scheduled_date, a.activity_type, a.title, a.description, a.duration, a.intensity, a.workout_type, a.steps
+    FROM training_plan_activities a JOIN training_plans p ON p.id = a.plan_id
+    WHERE a.id = ${id} AND p.user_id = ${userId}`) as Row[];
+  if (!r) return null;
+  const next = swapRunToZwiftFields({
+    activity_type: r.activity_type as string | null,
+    title: r.title as string | null,
+    description: r.description as string | null,
+    duration: num(r.duration),
+    intensity: r.intensity as string | null,
+    workout_type: r.workout_type as string | null,
+    steps: (r.steps as Record<string, unknown> | null) ?? null,
+  });
+  if (!next) return null;
+  await sql`
+    UPDATE training_plan_activities SET
+      activity_type = ${next.activityType},
+      title = ${next.title},
+      description = ${next.description},
+      duration = ${next.duration},
+      intensity = ${next.intensity},
+      workout_type = ${next.workoutType},
+      tss = ${next.tss},
+      steps = ${JSON.stringify(next.steps)}::jsonb,
+      adapted_from = ${JSON.stringify(next.adaptedFrom)}::jsonb,
+      change_source = ${planSource()},
+      edited_at = NOW(),
+      updated_at = NOW()
+    WHERE id = ${id}`;
+  return { date: dayOf(r.scheduled_date), title: next.title };
 }
 
 /** Copies one planned workout the user owns to another day (the calendar's Copy and Paste). Returns the new id. */

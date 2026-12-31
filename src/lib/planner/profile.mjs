@@ -13,6 +13,8 @@ import { healthProfileMarkdown } from '../../../scripts/health-profile.mjs';
 import { feedbackLine } from '../plan/feedback.mjs';
 import { blockWeek, liftConsistency } from '../plan/consistency.mjs';
 import { HOLIDAY } from '../plan/rules.mjs';
+import { loadThresholds } from '../strava-sync/thresholds.mjs';
+import { thresholdValues } from '../strava-sync/tss.mjs';
 
 export const OWNER_ID = 'user_33cD9CNNEIECAQkXy0z1I2jpgw5';
 const HOME = { lat: 37.7749, lon: -122.4194, label: 'San Francisco, CA', tz: HOME_TZ };
@@ -75,12 +77,19 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   // ===== 1. User + athlete profile =====
   const [user] = await sql`SELECT * FROM users WHERE id = ${USER_ID}`;
   const [prof] = await sql`SELECT * FROM strava_athlete_profile WHERE user_id = ${USER_ID} ORDER BY updated_at DESC LIMIT 1`;
+  const th = await loadThresholds(sql, USER_ID).then(thresholdValues).catch(() => null);
+  const [latestWeight] = await sql`
+    SELECT value FROM health_samples
+    WHERE user_id = ${USER_ID} AND metric = 'weight_kg' AND date >= CURRENT_DATE - 30
+    ORDER BY date DESC LIMIT 1`.catch(() => []);
   // Milestone goals (Coach → Settings → Goals), measured from Strava and Garmin.
   const goals = await measureGoals(sql, USER_ID, await loadGoals(sql, USER_ID), todayLocal);
-  const ftp = prof?.ftp ?? null;
+  const weightKg = latestWeight?.value != null ? Number(latestWeight.value) : (prof?.weight_kg ?? null);
+  const ftp = th?.ftp ?? prof?.ftp ?? null;
   const hrZones = prof?.hr_zones?.zones ?? [];
-  const thresholdHr = hrZones[2]?.max ?? 168;
-  const maxHrEst = hrZones[4]?.min ?? 182;
+  const thresholdHr = th?.runLthr ?? hrZones[2]?.max ?? 171;
+  const rideThresholdHr = th?.rideLthr ?? Math.round(thresholdHr - 5);
+  const maxHrEst = th?.maxHr ?? hrZones[4]?.min ?? 190;
 
   // ===== 2. Activities (last 120 days for stats, 14 for log) =====
   const acts120 = await sql`
@@ -386,8 +395,29 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
       ORDER BY f.date DESC`;
   } catch (e) { console.error('workout feedback fail:', e.message); }
 
-  // ===== 8b. Quality rotation state (from prior plans in the database, not vibes) =====
+  // ===== 8b. Quality rotation state (from prior plans in the database, gated by activity_reviews) =====
   const rotation = await loadRotation(sql, user.id, weekStart.toISOString().slice(0, 10));
+
+  // ===== 8b2. Recent workout reviews (last 21 days) & upcoming events =====
+  let recentReviews = [];
+  try {
+    recentReviews = await sql`
+      SELECT to_char(a.start_date_local, 'YYYY-MM-DD') AS day, a.name, r.bank,
+        r.review->>'rating' AS rating, (r.analysis->>'score')::int AS score, r.review->>'headline' AS headline
+      FROM activity_reviews r
+      JOIN strava_activities a ON a.user_id = r.user_id AND a.strava_activity_id = r.strava_activity_id
+      WHERE r.user_id = ${USER_ID} AND r.status = 'ok' AND a.start_date_local >= ${todayLocal}::date - 21
+      ORDER BY a.start_date_local DESC LIMIT 12`;
+  } catch (e) { console.error('activity reviews fail:', e.message); }
+
+  let upcomingEvents = [];
+  try {
+    upcomingEvents = await sql`
+      SELECT to_char(date, 'YYYY-MM-DD') AS day, name, sport, priority, target, notes
+      FROM events
+      WHERE user_id = ${USER_ID} AND date >= ${todayLocal}::date
+      ORDER BY date LIMIT 10`;
+  } catch (e) { console.error('events fail:', e.message); }
 
   // ===== 8c. Workouts skipped on purpose in the last 14 days, with why (src/lib/plan/skip.mjs) =====
   const skippedRecent = await sql`
@@ -404,9 +434,9 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
 
   md.push(`## Physiology`);
   md.push(`- **Sex**: ${prof?.sex ?? 'unknown'}`);
-  md.push(`- **Weight**: ${prof?.weight_kg ?? '?'} kg`);
-  md.push(`- **FTP**: ${ftp ?? '?'} W (${ftp && prof?.weight_kg ? r1(ftp / prof.weight_kg) : '?'} W/kg)`);
-  md.push(`- **Threshold HR**: ${thresholdHr} bpm  ·  **Max HR (observed)**: ~${maxHrEst}+ bpm`);
+  md.push(`- **Weight**: ${weightKg != null ? r1(weightKg) : '?'} kg`);
+  md.push(`- **FTP**: ${ftp ?? '?'} W (${ftp && weightKg ? r1(ftp / weightKg) : '?'} W/kg)`);
+  md.push(`- **Threshold HR**: ${thresholdHr} bpm run / ${rideThresholdHr} bpm ride  ·  **Max HR**: ${maxHrEst} bpm`);
   if (hrZones.length) {
     md.push(`- **HR zones**: ` + hrZones.map((z, i) => `Z${i + 1} ${z.min}-${z.max === -1 ? '∞' : z.max}`).join(' · '));
   }
@@ -574,11 +604,30 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   md.push(`- **Next workouts, in order**: ${rotation.nextLabels.join(' → ')}`);
   md.push(`- **Last time** (progress it when done; repeat or step back when not):`);
   for (const [bank, l] of Object.entries(rotation.last)) {
-    md.push(`  - ${label(bank)}: ${l.date}, ${l.sport}, ${l.level != null ? `level ${l.level} (next: ${l.done ? l.level + 1 : l.level})` : 'no level saved (start at level 0, or match the prescription)'}, ${l.intensity ?? 'no prescription saved'}, ${l.done ? 'done' : 'NOT done'}`);
+    const rev = l.reviewRating ? ` · review: ${l.reviewRating}${l.reviewScore != null ? ` (${l.reviewScore})` : ''}` : '';
+    md.push(`  - ${label(bank)}: ${l.date}, ${l.sport}, ${l.level != null ? `level ${l.level} (next: ${l.done ? l.level + 1 : l.level})` : 'no level saved (start at level 0, or match the prescription)'}, ${l.intensity ?? 'no prescription saved'}, ${l.done ? 'done' : 'NOT done'}${rev}`);
   }
   if (Object.keys(rotation.last).length === 0) md.push('  - _No bank workout planned yet: start each one at its first step._');
   md.push(`- **10k test**: ${rotation.lastTest10k ? `last ${rotation.lastTest10k} (${rotation.weeksSinceTest10k} weeks ago)` : 'none yet'}${rotation.test10kDue ? ' → due: put one in this horizon in place of a workout' : ''}`);
   md.push('');
+
+  if (recentReviews.length > 0) {
+    md.push(`## Recent workout execution (activity reviews, last 21 days)`);
+    for (const r of recentReviews) {
+      const score = r.score != null ? ` (${r.score}/100)` : '';
+      md.push(`- **${r.day} ${r.name}** [${r.rating ?? 'reviewed'}${score}]: ${r.headline ?? ''}`);
+    }
+    md.push('');
+  }
+
+  if (upcomingEvents.length > 0) {
+    md.push(`## Upcoming events`);
+    for (const e of upcomingEvents) {
+      const meta = [e.sport, e.priority ? `priority ${e.priority}` : null, e.target ? `target ${e.target}` : null].filter(Boolean).join(', ');
+      md.push(`- **${e.day} ${e.name}**${meta ? ` (${meta})` : ''}${e.notes ? ` — ${e.notes}` : ''}`);
+    }
+    md.push('');
+  }
 
   md.push(`## Goals: milestones (Coach → Settings; authoritative)`);
   md.push('Each goal is a measured target with a deadline, not a race. Train toward the nearest deadline; a goal that is behind gets priority.');
@@ -617,15 +666,16 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   }
   md.push('');
 
-  md.push(`## Inferred Goals (from data)`);
-  const goalInferences = [];
-  if (rideStats && runStats) goalInferences.push(`Balanced multisport athlete — ${rideStats.perWeek}/wk rides + ${runStats.perWeek}/wk runs.`);
-  if (ftp && prof?.weight_kg) goalInferences.push(`Power-to-weight: ${r1(ftp / prof.weight_kg)} W/kg — intermediate cyclist; next milestone 3.5+ W/kg.`);
-  if (runStats && runStats.avgPace) goalInferences.push(`Run pace averaging ${runStats.avgPace} — solid Z2 endurance, room to push tempo.`);
-  if (rhythmSummary['Ride']?.topDays?.[0]?.d === 'Sat' || rhythmSummary['Ride']?.topDays?.[0]?.d === 'Sun') goalInferences.push(`Weekend long-ride habit established.`);
-  if (liftStats && liftStats.perWeek >= 1) goalInferences.push(`Maintains 1+ strength session/wk — keeps injury risk down.`);
-  for (const g of goalInferences) md.push(`- ${g}`);
-  md.push('');
+  if (goals.length === 0) {
+    md.push(`## Inferred Goals (from data)`);
+    const goalInferences = [];
+    if (rideStats && runStats) goalInferences.push(`Balanced multisport athlete — ${rideStats.perWeek}/wk rides + ${runStats.perWeek}/wk runs.`);
+    if (ftp && weightKg) goalInferences.push(`Power-to-weight: ${r1(ftp / weightKg)} W/kg.`);
+    if (rhythmSummary['Ride']?.topDays?.[0]?.d === 'Sat' || rhythmSummary['Ride']?.topDays?.[0]?.d === 'Sun') goalInferences.push(`Weekend long-ride habit established.`);
+    if (liftStats && liftStats.perWeek >= 1) goalInferences.push(`Maintains 1+ strength session/wk — keeps injury risk down.`);
+    for (const g of goalInferences) md.push(`- ${g}`);
+    md.push('');
+  }
 
   // The outputs
   const profileMd = md.join('\n');
@@ -642,7 +692,7 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
       weekEnd: new Date(w.end.getTime() - 86400_000).toISOString().slice(0, 10),
     })),
     user: { id: user.id, name: `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim(), email: user.email },
-    athleteProfile: { ftp, weightKg: prof?.weight_kg, sex: prof?.sex, thresholdHr, maxHrEst, hrZones, powerZones: prof?.power_zones, paceZones: prof?.pace_zones },
+    athleteProfile: { ftp, weightKg, sex: prof?.sex, thresholdHr, rideThresholdHr, maxHrEst, hrZones, powerZones: prof?.power_zones, paceZones: prof?.pace_zones },
     fitnessState: { asOf: last.date, ctl: last.ctl, atl: last.atl, tsb: last.tsb, trend, ramp7d, weeklyTss },
     sportStats: { run: runStats, ride: rideStats, virtualRide: vrideStats, lift: liftStats, hike: hikeStats },
     rhythm: rhythmSummary,

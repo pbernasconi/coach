@@ -26,13 +26,20 @@ export default function SyncStatus({ w }: { w: CalendarWorkout }) {
     <>
       {target && (
         <StandardTooltip content={tip} triggerMode="description">
-          <span className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-[var(--viz-ink-2)] sm:inline-flex">
+          <span
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs text-[var(--viz-ink-2)]',
+              state === 'error' && 'border-[var(--viz-down)]/40 text-[var(--viz-down)]'
+            )}
+          >
             <span
               aria-hidden
               className={cn('h-1.5 w-1.5 rounded-full', state === 'ok' ? 'bg-[var(--viz-good)]' : state === 'error' ? 'bg-[var(--viz-down)]' : 'bg-[var(--viz-muted)]')}
             />
             {name}
-            <span className="text-[var(--viz-muted)]">{state === 'ok' ? 'synced' : state === 'error' ? 'failed' : 'pending'}</span>
+            <span className={cn(state === 'ok' ? 'hidden text-[var(--viz-muted)] sm:inline' : state === 'error' ? 'font-medium' : 'text-[var(--viz-muted)]')}>
+              {state === 'ok' ? 'synced' : state === 'error' ? 'failed' : 'pending'}
+            </span>
           </span>
         </StandardTooltip>
       )}
