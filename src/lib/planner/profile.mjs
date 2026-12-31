@@ -78,10 +78,10 @@ export async function buildProfile(sql, { userId: USER_ID = OWNER_ID, weekOf: we
   const [user] = await sql`SELECT * FROM users WHERE id = ${USER_ID}`;
   const [prof] = await sql`SELECT * FROM strava_athlete_profile WHERE user_id = ${USER_ID} ORDER BY updated_at DESC LIMIT 1`;
   const th = await loadThresholds(sql, USER_ID).then(thresholdValues).catch(() => null);
-  const [latestWeight] = await sql`
+  const [latestWeight] = await Promise.resolve(sql`
     SELECT value FROM health_samples
     WHERE user_id = ${USER_ID} AND metric = 'weight_kg' AND date >= CURRENT_DATE - 30
-    ORDER BY date DESC LIMIT 1`.catch(() => []);
+    ORDER BY date DESC LIMIT 1`).catch(() => []);
   // Milestone goals (Coach → Settings → Goals), measured from Strava and Garmin.
   const goals = await measureGoals(sql, USER_ID, await loadGoals(sql, USER_ID), todayLocal);
   const weightKg = latestWeight?.value != null ? Number(latestWeight.value) : (prof?.weight_kg ?? null);

@@ -94,14 +94,14 @@ export async function loadStatus(userId: string, now = Date.now()): Promise<Stat
     }),
     sql`SELECT settings -> 'functionSync' AS s, settings -> 'scaleBridge' AS bridge FROM users WHERE id = ${userId}` as Promise<Row[]>,
     sql`SELECT max(date) AS day FROM health_samples WHERE user_id = ${userId} AND metric = 'weight_kg' AND source = ${SCALE_SOURCE}` as Promise<Row[]>,
-    sql`
+    Promise.resolve(sql`
       SELECT s.target, count(*)::int AS failed, max(s.last_error) AS last_error
       FROM workout_syncs s
       JOIN training_plan_activities a ON a.id = s.activity_id
       JOIN training_plans p ON p.id = a.plan_id
       WHERE p.user_id = ${userId} AND s.status = 'error' AND a.status <> 'skipped'
         AND a.scheduled_date >= CURRENT_DATE AND a.scheduled_date <= CURRENT_DATE + 14
-      GROUP BY s.target`.catch(() => []) as Promise<Row[]>,
+      GROUP BY s.target`).catch(() => []) as Promise<Row[]>,
   ]);
   const bridge = (fn[0]?.bridge ?? null) as BridgeHeartbeat | null;
   const scale = { lastWeighIn: toDay(scaleRows[0]?.day), bridge: bridge && typeof bridge.receivedAt === 'string' ? bridge : null };

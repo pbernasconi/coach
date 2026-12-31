@@ -20,11 +20,11 @@ export async function currentWeekText(sql, userId, weekStart) {
     sql`
       SELECT date, title, item, feel, rpe, comment FROM workout_feedback
       WHERE user_id = ${userId} AND date >= ${weekStart}::date AND date < ${weekStart}::date + 7 ORDER BY date`,
-    sql`
+    Promise.resolve(sql`
       SELECT plan_activity_id, review->>'rating' AS rating, (analysis->>'score')::int AS score, review->>'headline' AS headline
       FROM activity_reviews
       WHERE user_id = ${userId} AND status = 'ok' AND plan_activity_id IS NOT NULL
-        AND plan_activity_id IN (SELECT id FROM training_plan_activities WHERE plan_id = ${plan.id})`.catch(() => []),
+        AND plan_activity_id IN (SELECT id FROM training_plan_activities WHERE plan_id = ${plan.id})`).catch(() => []),
   ]);
   return formatWeek({ weekStart, title: plan.context_data?.title ?? '', feelLog: plan.feel_log, rows, felt, reviews });
 }
