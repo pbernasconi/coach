@@ -154,7 +154,7 @@ export const BANK = {
       const main = Math.max(5, Math.round(totalMin - 10 - sprintMin));
       const steps = [
         step('warmup', min(10), zoneTarget('Z1', sport)),
-        step('work', min(main), zoneTarget(opts.zone ?? (sport === 'ride' ? 'Z2' : 'Z1'), sport), { notes: opts.zone === 'Z1' ? 'Easy.' : sport === 'ride' ? 'Steady zone two.' : 'Easy, up to low zone two.' }),
+        step('work', min(main), zoneTarget(opts.zone ?? (sport === 'ride' ? 'Z2' : 'Z2low'), sport), { notes: opts.zone === 'Z1' ? 'Easy recovery.' : sport === 'ride' ? 'Steady zone two.' : 'Easy aerobic run, cap at low zone two.' }),
       ];
       if (!reps) return steps;
       return [
@@ -175,18 +175,20 @@ export const BANK = {
     build(sport, _level, totalMin, opts = {}) {
       if (sport === 'ride') {
         const top = opts.topMin ?? 0;
+        const base = Math.max(5, totalMin - 25 - top);
         return [
           step('warmup', min(15), zoneTarget('Z1', 'ride')),
-          step('work', min(totalMin - 25 - top), zoneTarget('Z2', 'ride')),
+          step('work', min(base), zoneTarget('Z2', 'ride')),
           ...(top ? [step('work', min(top), zoneTarget('Z2top', 'ride'), { notes: 'Top of zone two.' })] : []),
           step('cooldown', min(10), zoneTarget('Z1', 'ride')),
         ];
       }
-      const z2 = opts.topMin ?? Math.round((totalMin - 20) / 3);
+      const z2 = Math.max(0, opts.topMin ?? Math.round(Math.max(15, totalMin - 20) / 3));
+      const base = Math.max(5, totalMin - 20 - z2);
       return [
         step('warmup', min(10), zoneTarget('Z1', 'run')),
-        step('work', min(totalMin - 20 - z2), zoneTarget('Z1', 'run')),
-        step('work', min(z2), zoneTarget('Z2top', 'run'), { notes: 'Solid zone two part.' }),
+        step('work', min(base), zoneTarget('Z2low', 'run'), { notes: 'Easy aerobic base, low zone two.' }),
+        ...(z2 > 0 ? [step('work', min(z2), zoneTarget('Z2top', 'run'), { notes: 'Solid zone two finish.' })] : []),
         step('cooldown', min(10), zoneTarget('Z1', 'run')),
       ];
     },

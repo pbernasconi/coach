@@ -83,9 +83,9 @@ test('steps carry their cue apart from their label; key targets leave the cue ou
 test('time in zones names each zone and gives its range, as Strava', () => {
   const zones = zoneTime(ride);
   assert.deepEqual(zones.items.map((z) => z.name), ['Recovery', 'Endurance', 'Tempo', 'Threshold', 'VO2 max']);
-  assert.equal(zones.items[0].rangeText, '< 148 W');
-  assert.equal(zones.items[1].rangeText, '148–200 W');
-  assert.equal(zones.items[4].rangeText, '> 284 W');
+  assert.equal(zones.items[0].rangeText, '< 140 W');
+  assert.equal(zones.items[1].rangeText, '140–189 W');
+  assert.equal(zones.items[4].rangeText, '> 268 W');
   assert.ok(zones.items.some((z) => z.timeText.endsWith('min')));
   assert.ok(zones.items.filter((z) => z.seconds === 0).every((z) => z.timeText === ''));
 });

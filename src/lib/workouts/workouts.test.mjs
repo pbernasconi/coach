@@ -4,13 +4,28 @@ import { ANCHORS, flatten, targetText, totals, validate, zoneOf, zoneTarget } fr
 import { BANK, bankWorkout } from './bank.mjs';
 import { toZwo } from './zwo.mjs';
 
-test('zones match the plan-structure.md table at FTP 265 W and LTHR 168', () => {
-  assert.equal(targetText(zoneTarget('Z4top', 'ride')), '254–276 W');
-  assert.equal(targetText(zoneTarget('Z4top', 'run')), '175–181 bpm');
-  assert.equal(targetText(zoneTarget('Z2top', 'ride')), '186–199 W');
-  assert.equal(targetText(zoneTarget('Z2', 'run')), '123–153 bpm');
+test('zones match the updated anchors at FTP 250 W and LTHR 171', () => {
+  assert.equal(targetText(zoneTarget('Z4top', 'ride')), '240–260 W');
+  assert.equal(targetText(zoneTarget('Z4top', 'run')), '168–176 bpm');
+  assert.equal(targetText(zoneTarget('Z2top', 'ride')), '175–188 W');
+  assert.equal(targetText(zoneTarget('Z2low', 'run')), '130–147 bpm');
+  assert.equal(targetText(zoneTarget('Z2', 'run')), '130–150 bpm');
   assert.equal(zoneOf(zoneTarget('Z3', 'ride'), 'ride'), 'Z3');
-  assert.equal(ANCHORS.ftp, 265);
+  assert.equal(ANCHORS.ftp, 250);
+  assert.equal(ANCHORS.lthr, 171);
+  assert.equal(ANCHORS.maxHr, 190);
+});
+
+test('easy and long runs target Z2low (130–147 bpm), not walking Z1', () => {
+  const easy = bankWorkout('easy', 'run', 0, 45, { reps: 0 });
+  assert.equal(targetText(easy.steps[1].target), '130–147 bpm');
+  const rec = bankWorkout('easy', 'run', 0, 30, { reps: 0, zone: 'Z1' });
+  assert.equal(targetText(rec.steps[1].target), '103–130 bpm');
+  const longRun = bankWorkout('long', 'run', 0, 75);
+  assert.equal(targetText(longRun.steps[1].target), '130–147 bpm');
+  // Short long sessions clamp base duration cleanly without negative durations.
+  assert.deepEqual(validate(bankWorkout('long', 'run', 0, 25)), []);
+  assert.deepEqual(validate(bankWorkout('long', 'ride', 0, 30, { topMin: 15 })), []);
 });
 
 test('every bank workout is valid at every level, for both sports', () => {
@@ -91,7 +106,7 @@ test('toGarmin: HR in bpm from LTHR, a repeat group, open hard steps, run sport;
   const g = toGarmin(w, { name: 'Coach · VO2 A run', description: 'note' });
   assert.equal(g.sportType.sportTypeKey, 'running');
   const [warm, rep] = g.workoutSegments[0].workoutSteps;
-  assert.deepEqual([warm.stepType.stepTypeKey, warm.endConditionValue, warm.targetType.workoutTargetTypeId, warm.targetValueOne, warm.targetValueTwo], ['warmup', 900, 4, 101, 121]);
+  assert.deepEqual([warm.stepType.stepTypeKey, warm.endConditionValue, warm.targetType.workoutTargetTypeId, warm.targetValueOne, warm.targetValueTwo], ['warmup', 900, 4, 103, 130]);
   assert.equal(rep.type, 'RepeatGroupDTO');
   assert.equal(rep.numberOfIterations, 4);
   assert.equal(rep.workoutSteps[0].targetType.workoutTargetTypeKey, 'no.target'); // hard: by effort

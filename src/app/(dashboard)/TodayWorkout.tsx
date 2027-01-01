@@ -15,6 +15,7 @@ import type { CalendarWorkout } from '@/lib/plan/month';
 import { strengthNotes } from '@/lib/plan/strength-text.mjs';
 import { strengthLines } from '@/lib/performance/strength-lines.mjs';
 import StrengthPanel from './StrengthPanel';
+import SwapToZwiftButton from '@/components/plan/SwapToZwiftButton';
 
 /**
  * One of today's workouts on the home page: the title and time, what is asked (the main sets, as in the workout
@@ -81,6 +82,11 @@ export default function TodayWorkout({ w, href }: { w: CalendarWorkout; href: st
           </ul>
         )}
         {desc && <p className="mt-1.5 line-clamp-2 text-xs text-[var(--viz-ink-2)]">{desc}</p>}
+        {!done && w.sport === 'run' && w.status !== 'skipped' && (
+          <div className="mt-2">
+            <SwapToZwiftButton workoutId={w.id} />
+          </div>
+        )}
       </div>
       {s && t && (
         <Link href={href} className={cn('block min-w-0 flex-1 rounded-md bg-muted/40 px-2 pb-1 pt-2 transition-colors hover:bg-muted/60', done && 'opacity-60 hover:opacity-100')} aria-label={`${plainTitle(w.title)}: open in Plan`}>

@@ -14,6 +14,7 @@ import { clearCache } from '@/lib/data-cache';
 import { prefillWatchFeedback } from '@/lib/activity/watch-feedback.mjs';
 import { syncActivityPeaks } from '@/lib/performance/peaks-sync.mjs';
 import { notifyStravaWorkouts } from '@/lib/notifications';
+import { ensureWorkflowsEnabled } from '@/lib/github/keepalive.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -27,6 +28,12 @@ export async function GET(request: Request) {
     const result = await syncStrava(sql, { detailed: true, streams: 'new', waitOnRateLimit: false });
     // An activity the webhook missed still gets its notice, when it ended in the last 12 hours.
     after(() => notifyStravaWorkouts(result.created));
+    // Prevent GitHub's 60-day inactivity rule from disabling sync.yml / garmin.yml during quiet periods.
+    after(async () => {
+      const res = await ensureWorkflowsEnabled();
+      const failed = res.results.filter((r) => !r.ok);
+      if (failed.length) console.error('GitHub workflow keepalive failed:', failed);
+    });
     // Peak performances: a failure here must not fail the Strava sync.
     const peaks = await syncActivityPeaks(sql, { limit: 30 }).catch((e: unknown) => ({ error: String(e) }));
     // Older activities without their detail, streams or weather: a few per run, newest first.

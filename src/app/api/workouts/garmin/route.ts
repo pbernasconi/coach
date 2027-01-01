@@ -7,7 +7,10 @@
 import { sql } from '@/db';
 import { HOME_TZ } from '@/lib/calendar-sync/push.mjs';
 import { addDays, todayIn } from '@/lib/plan/week.mjs';
+import { loadThresholds } from '@/lib/strava-sync/thresholds.mjs';
+import { thresholdValues } from '@/lib/strava-sync/tss.mjs';
 import { GARMIN_DAYS, handleGarminWorkoutsGet, handleGarminWorkoutsPost } from '@/lib/workouts/garmin-api.mjs';
+import { anchorsFromThresholds } from '@/lib/workouts/steps.mjs';
 import { loadSyncRows, recordSync } from '@/lib/workouts/sync.mjs';
 
 export const runtime = 'nodejs';
@@ -27,7 +30,11 @@ const repo = {
     const from = todayIn(HOME_TZ);
     const to = addDays(from, GARMIN_DAYS - 1);
     if (!userId) return { rows: [], synced: [], from, to };
-    return { ...(await loadSyncRows(sql, userId, 'garmin', from, to)), from, to };
+    const [syncRows, th] = await Promise.all([
+      loadSyncRows(sql, userId, 'garmin', from, to),
+      loadThresholds(sql, userId).then(thresholdValues).catch(() => null),
+    ]);
+    return { ...syncRows, from, to, anchors: anchorsFromThresholds(th, 'run') };
   },
   record: (r: Parameters<typeof recordSync>[2]) => recordSync(sql, 'garmin', r),
 };

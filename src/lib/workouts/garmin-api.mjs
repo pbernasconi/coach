@@ -16,11 +16,11 @@ export function parseRemote(text) {
   }
 }
 
-/** GET: the ops for the job. `repo.load()` gives { rows, synced } for the window. */
+/** GET: the ops for the job. `repo.load()` gives { rows, synced, anchors? } for the window. */
 export async function handleGarminWorkoutsGet(req, repo) {
   if (!isAuthorized(req.authorization, req.tokens.cron)) return { status: 401, body: { error: 'unauthorized' } };
-  const { rows, synced, from, to } = await repo.load();
-  const ops = planSync('garmin', rows, synced)
+  const { rows, synced, from, to, anchors } = await repo.load();
+  const ops = planSync('garmin', rows, synced, anchors)
     .filter((o) => o.op !== 'keep')
     .map((o) => ({
       op: o.op,

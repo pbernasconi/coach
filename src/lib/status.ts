@@ -8,7 +8,7 @@ import { SCALE_SOURCE, bridgeWarning, scaleWarning, type BridgeHeartbeat } from 
 export type Targets = { runKm: number; rideHours: number; strength: number };
 export const DEFAULT_TARGETS: Targets = { runKm: 35, rideHours: 4, strength: 2 };
 
-export type Warning = { level: 'error' | 'warn' | 'info'; source: 'strava' | 'lift' | 'calendar' | 'garmin' | 'function' | 'scale'; text: string };
+export type Warning = { level: 'error' | 'warn' | 'info'; source: 'strava' | 'lift' | 'calendar' | 'garmin' | 'function' | 'scale' | 'workouts'; text: string };
 
 /** The last Function Health sync (users.settings.functionSync, written by POST /api/vitals/function). */
 export type FunctionSync = { lastSuccessAt: string | null; lastAttemptAt: string | null; status: 'ok' | 'partial' | 'failed' | null; error: string | null };
@@ -79,7 +79,7 @@ export async function saveTargets(userId: string, targets: Targets) {
  * error and warn show as a banner on every page and on the start page; info shows on Settings only.
  */
 export async function loadStatus(userId: string, now = Date.now()): Promise<Status> {
-  const [conn, newest, lift, cals, garmin, fn, scaleRows] = await Promise.all([
+  const [conn, newest, lift, cals, garmin, fn, scaleRows, workoutSyncErrors] = await Promise.all([
     sql`SELECT athlete_id, is_active, last_synced_at FROM strava_connections WHERE user_id = ${userId} LIMIT 1` as Promise<Row[]>,
     sql`SELECT max(start_date_local) AS at FROM strava_activities WHERE user_id = ${userId}` as Promise<Row[]>,
     sql`SELECT max(updated_at) AS at, count(*) FILTER (WHERE entity = 'session' AND deleted_at IS NULL) AS sessions FROM lift_rows` as Promise<Row[]>,
@@ -94,6 +94,14 @@ export async function loadStatus(userId: string, now = Date.now()): Promise<Stat
     }),
     sql`SELECT settings -> 'functionSync' AS s, settings -> 'scaleBridge' AS bridge FROM users WHERE id = ${userId}` as Promise<Row[]>,
     sql`SELECT max(date) AS day FROM health_samples WHERE user_id = ${userId} AND metric = 'weight_kg' AND source = ${SCALE_SOURCE}` as Promise<Row[]>,
+    Promise.resolve(sql`
+      SELECT s.target, count(*)::int AS failed, max(s.last_error) AS last_error
+      FROM workout_syncs s
+      JOIN training_plan_activities a ON a.id = s.activity_id
+      JOIN training_plans p ON p.id = a.plan_id
+      WHERE p.user_id = ${userId} AND s.status = 'error' AND a.status <> 'skipped'
+        AND a.scheduled_date >= CURRENT_DATE AND a.scheduled_date <= CURRENT_DATE + 14
+      GROUP BY s.target`).catch(() => []) as Promise<Row[]>,
   ]);
   const bridge = (fn[0]?.bridge ?? null) as BridgeHeartbeat | null;
   const scale = { lastWeighIn: toDay(scaleRows[0]?.day), bridge: bridge && typeof bridge.receivedAt === 'string' ? bridge : null };
@@ -152,6 +160,17 @@ export async function loadStatus(userId: string, now = Date.now()): Promise<Stat
   if (scaleNote) warnings.push({ ...scaleNote, source: 'scale' });
   const bridgeNote = bridgeWarning(scale.bridge, now);
   if (bridgeNote) warnings.push({ ...bridgeNote, source: 'scale' });
+  for (const r of workoutSyncErrors) {
+    const label = r.target === 'intervals' ? 'Zwift (intervals.icu)' : r.target === 'garmin' ? 'Garmin workouts' : String(r.target);
+    const n = Number(r.failed ?? 0);
+    if (n > 0) {
+      warnings.push({
+        level: 'warn',
+        source: 'workouts',
+        text: `${label} sync failed for ${n} upcoming workout${n === 1 ? '' : 's'}${r.last_error ? `: ${String(r.last_error).slice(0, 120)}` : ''}.`,
+      });
+    }
+  }
   // A Vercel preview reads a copy of the data and must not sync (a Strava refresh there would rotate production's
   // token), so its missing secrets are expected: show them on Settings only, not as a banner.
   if (env.VERCEL_ENV === 'preview') {

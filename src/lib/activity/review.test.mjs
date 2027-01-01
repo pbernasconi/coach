@@ -32,7 +32,7 @@ test('reviewInput gives Claude the plan, every step, the set and the context', (
   });
   assert.match(text, /<planned_workout>\nVO2 A run \(bank vo2-a, level 1\)/);
   assert.match(text, /- Rep 1\/5: planned 3:00 at Hard \| done 2:59, .*5:41\/km.* \| Too easy/);
-  assert.match(text, /- Lactate clearance: planned 15:00 at 144–153 bpm .* \| Too hard/);
+  assert.match(text, /- Lactate clearance: planned 15:00 at 143–150 bpm .* \| Too hard/);
   assert.match(text, /4 of 5 reps on target/);
   assert.match(text, /felt strong · RPE 8/);
   assert.match(text, /aligned_by="the watch's laps/);
